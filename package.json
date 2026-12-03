@@ -1,0 +1,21 @@
+{
+  "name": "nooa-context",
+  "version": "0.1.0",
+  "description": "Cache-safe model-driven context management plugin for Google Antigravity IDE, inspired by NVIDIA NOOA (arXiv:2611.34147)",
+  "type": "module",
+  "main": "./server.mjs",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "MIT",
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "context-management",
+    "prompt-caching",
+    "mcp"
+  ]
+}

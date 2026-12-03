@@ -1,0 +1,290 @@
+const MODAL_CHUNK_LIMIT = 2048;
+const modalState = {
+  open: false,
+  reqSeq: 0,
+  mode: "step",
+  stepIndex: null,
+  nextOffset: 0,
+  totalChars: 0,
+  loadedChars: 0,
+  staticFullText: ""
+};
+
+function updateModalFooter(loaded, total, hasMore) {
+  const progEl = document.getElementById("modal-progress");
+  const moreBtn = document.getElementById("modal-load-more-btn");
+  if (hasMore) {
+    const remain = Math.max(0, total - loaded);
+    const nextChunk = Math.min(MODAL_CHUNK_LIMIT, remain);
+    progEl.textContent = `已加载 ${loaded.toLocaleString()} / ${total.toLocaleString()} 字符`;
+    moreBtn.classList.remove("hidden");
+    moreBtn.disabled = false;
+    moreBtn.textContent = `加载更多 (+${nextChunk.toLocaleString()} 字符)`;
+  } else {
+    progEl.textContent = total > 0 ? `已加载全部 ${total.toLocaleString()} 字符` : "无原文内容";
+    moreBtn.classList.add("hidden");
+    moreBtn.disabled = false;
+  }
+}
+
+function openStaticTextModal({ title, meta, fullText }) {
+  modalState.reqSeq += 1;
+  modalState.open = true;
+  modalState.mode = "static";
+  modalState.stepIndex = null;
+  modalState.staticFullText = String(fullText || "");
+  modalState.totalChars = modalState.staticFullText.length;
+  modalState.nextOffset = 0;
+  modalState.loadedChars = 0;
+
+  document.getElementById("modal-title").textContent = title || "原文详情";
+  document.getElementById("modal-meta").textContent = meta || "";
+  document.getElementById("modal-text").textContent = "";
+  document.getElementById("modal-body").scrollTop = 0;
+  document.getElementById("raw-modal-backdrop").classList.remove("hidden");
+
+  loadMoreStepChunk(true);
+}
+
+function openStepModal(item) {
+  if (!item) return;
+  const sizeKb = item.rawBytes ? `${(item.rawBytes / 1024).toFixed(1)} KB` : "";
+  const title = item.stepIndex >= 0 ? `#${item.stepIndex} · ${item.label}` : item.label;
+  const metaParts = [item.category || "step"];
+  if (item.tokens != null) metaParts.push(`${fmtK(item.tokens)} tokens`);
+  if (sizeKb) metaParts.push(sizeKb);
+
+  if (item.stepIndex < 0) {
+    openStaticTextModal({
+      title,
+      meta: metaParts.join(" · "),
+      fullText: item.preview || "(empty)"
+    });
+    return;
+  }
+
+  modalState.reqSeq += 1;
+  modalState.open = true;
+  modalState.mode = "step";
+  modalState.stepIndex = item.stepIndex;
+  modalState.nextOffset = 0;
+  modalState.totalChars = 0;
+  modalState.loadedChars = 0;
+  modalState.staticFullText = "";
+
+  document.getElementById("modal-title").textContent = title;
+  document.getElementById("modal-meta").textContent = metaParts.join(" · ");
+  document.getElementById("modal-text").textContent = "加载原文中...";
+  document.getElementById("modal-progress").textContent = "请求中...";
+  document.getElementById("modal-load-more-btn").classList.add("hidden");
+  document.getElementById("modal-body").scrollTop = 0;
+  document.getElementById("raw-modal-backdrop").classList.remove("hidden");
+
+  loadMoreStepChunk(true);
+}
+
+async function loadMoreStepChunk(isInitial = false) {
+  const seq = modalState.reqSeq;
+  const textEl = document.getElementById("modal-text");
+  const moreBtn = document.getElementById("modal-load-more-btn");
+
+  if (modalState.mode === "static") {
+    const start = isInitial ? 0 : modalState.nextOffset;
+    const chunk = modalState.staticFullText.slice(start, start + MODAL_CHUNK_LIMIT);
+    if (isInitial) {
+      textEl.textContent = chunk || "(empty)";
+    } else {
+      textEl.textContent += chunk;
+    }
+    modalState.nextOffset = start + chunk.length;
+    modalState.loadedChars = modalState.nextOffset;
+    updateModalFooter(modalState.loadedChars, modalState.totalChars, modalState.nextOffset < modalState.totalChars);
+    return;
+  }
+
+  const offset = isInitial ? 0 : modalState.nextOffset;
+  moreBtn.disabled = true;
+  if (!isInitial) {
+    moreBtn.textContent = "加载中...";
+  }
+
+  try {
+    const q = new URLSearchParams({
+      conversationId: state.conversationId,
+      stepIndex: String(modalState.stepIndex),
+      offset: String(offset),
+      limit: String(MODAL_CHUNK_LIMIT)
+    });
+    const res = await fetchJson(`/api/step?${q.toString()}`);
+    if (seq !== modalState.reqSeq) return;
+    if (!res.found) {
+      textEl.textContent = "(未找到该步骤原文)";
+      updateModalFooter(0, 0, false);
+      return;
+    }
+    if (isInitial) {
+      textEl.textContent = res.content || "(empty)";
+    } else {
+      textEl.textContent += res.content || "";
+    }
+    modalState.nextOffset = res.nextOffset;
+    modalState.totalChars = res.totalChars;
+    modalState.loadedChars = res.nextOffset;
+    updateModalFooter(res.nextOffset, res.totalChars, res.hasMore);
+  } catch {
+    if (seq !== modalState.reqSeq) return;
+    if (isInitial) {
+      textEl.textContent = "加载原文失败，请重试。";
+      document.getElementById("modal-progress").textContent = "加载失败";
+    } else {
+      moreBtn.disabled = false;
+      moreBtn.textContent = "加载失败，点击重试";
+    }
+  }
+}
+
+function closeRawModal() {
+  modalState.reqSeq += 1;
+  modalState.open = false;
+  document.getElementById("raw-modal-backdrop").classList.add("hidden");
+}
+
+function renderStepListHtml(items) {
+  if (!items || items.length === 0) {
+    return `<div class="empty">无记录</div>`;
+  }
+  return items.map((it, idx) => {
+    const sizeKb = it.rawBytes ? `${(it.rawBytes / 1024).toFixed(1)} KB` : "";
+    const snippet = String(it.preview || "(empty)").replace(/\s+/g, " ").trim();
+    const hint = it.stepIndex < 0 ? "查看说明" : `${sizeKb ? `${sizeKb} · ` : ""}查看原文`;
+    return `
+      <div class="step-item" data-item-idx="${idx}" data-step-index="${esc(it.stepIndex)}">
+        <div class="step-head">
+          <span class="step-label">#${esc(it.stepIndex)} · ${esc(it.label)}</span>
+          <span class="mono">${esc(fmtK(it.tokens))} (${esc(it.sharePct)}%)</span>
+        </div>
+        <div class="step-sub">
+          <span class="step-snippet">${esc(snippet)}</span>
+          <span class="step-open-hint">${esc(hint)}</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderPagerHtml(page, totalPages, totalItems) {
+  if (totalItems === 0) return "";
+  return `
+    <div class="pager">
+      <button id="page-prev-btn" ${page <= 1 ? "disabled" : ""}>上一页</button>
+      <span id="page-indicator" class="mono">第 ${esc(page)} / ${esc(totalPages)} 页 · 共 ${esc(totalItems)} 项</span>
+      <button id="page-next-btn" ${page >= totalPages ? "disabled" : ""}>下一页</button>
+    </div>
+  `;
+}
+
+function attachStepListHandlers(container, items) {
+  container.querySelectorAll(".step-item[data-item-idx]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const idx = Number(el.getAttribute("data-item-idx"));
+      if (Number.isInteger(idx) && items[idx]) {
+        openStepModal(items[idx]);
+      }
+    });
+  });
+}
+
+function renderSearchBarHtml(value, placeholder) {
+  return `
+    <div class="search-row">
+      <input id="step-search-input" class="search-input" type="search" value="${esc(value || "")}" placeholder="${esc(placeholder)}" autocomplete="off" />
+      ${value ? `<button id="step-search-clear">清空</button>` : ""}
+    </div>
+  `;
+}
+
+function bindSearchBar(onSearch, restoreFocus = false) {
+  const input = document.getElementById("step-search-input");
+  if (!input) return;
+  if (restoreFocus) {
+    input.focus();
+    const len = input.value.length;
+    try { input.setSelectionRange(len, len); } catch {}
+  }
+  input.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const val = input.value;
+    searchTimer = setTimeout(() => {
+      onSearch(val, true);
+    }, 220);
+  });
+  const clearBtn = document.getElementById("step-search-clear");
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      clearTimeout(searchTimer);
+      onSearch("", true);
+    });
+  }
+}
+
+async function fetchDrillPage(restoreFocus = false) {
+  if (!state.drillFilter || !state.selectedTurn) return;
+  const body = document.getElementById("req-body");
+  try {
+    const q = new URLSearchParams({
+      conversationId: state.conversationId,
+      turn: String(state.selectedTurn),
+      category: state.drillFilter.category || "all",
+      sort: state.drillFilter.sort || "tokens",
+      page: String(state.drillFilter.page || 1),
+      pageSize: "12"
+    });
+    if (state.drillFilter.toolName) {
+      q.set("toolName", state.drillFilter.toolName);
+    }
+    if (state.drillFilter.searchQuery) {
+      q.set("q", state.drillFilter.searchQuery);
+    }
+    state.drillPageData = await fetchJson(`/api/items?${q.toString()}`);
+    renderRequestPanel(restoreFocus);
+  } catch (err) {
+    const title = state.drillFilter?.title || "明细";
+    state.drillFilter = null;
+    state.drillPageData = null;
+    if (body) {
+      body.innerHTML = `
+        <div class="empty" style="text-align:left;padding:8px;">
+          <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">下钻「${esc(title)}」失败 (${esc(err?.message || "unknown")})</div>
+          <div>后台 Sidecar 进程可能仍在运行旧版本路由，请在 Plugins Manager 开关一次 NOOA Context 后重试。</div>
+          <div style="margin-top:8px;"><button id="drill-err-back-btn">返回构成</button></div>
+        </div>
+      `;
+      const backBtn = document.getElementById("drill-err-back-btn");
+      if (backBtn) backBtn.addEventListener("click", () => renderRequestPanel());
+    }
+  }
+}
+
+async function fetchTopPage(restoreFocus = false) {
+  if (!state.selectedTurn) return;
+  const body = document.getElementById("req-body");
+  try {
+    const q = new URLSearchParams({
+      conversationId: state.conversationId,
+      turn: String(state.selectedTurn),
+      category: "all",
+      sort: state.topSort || "tokens",
+      page: String(state.topPage || 1),
+      pageSize: "12"
+    });
+    if (state.topQuery) {
+      q.set("q", state.topQuery);
+    }
+    state.topPageData = await fetchJson(`/api/items?${q.toString()}`);
+    renderRequestPanel(restoreFocus);
+  } catch (err) {
+    if (body) {
+      body.innerHTML = `<div class="empty">加载步骤列表失败 (${esc(err?.message || "unknown")})</div>`;
+    }
+  }
+}

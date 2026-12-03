@@ -1,0 +1,11 @@
+# NOOA Context Behavioral Rules
+
+1. **Append-Only Cache Discipline**: Never ask to rewrite or delete middle turns in an active session. Keep the main conversation strictly append-only so warm cloud Prompt Cache prefixes (`0.1x` read cost) stay intact.
+2. **Physical Signal & Semantic Veto (`<nooa_context_signal>`)**:
+   - The `PreInvocation` hook emits objective physical jump signals once above the configurable active-token floor (`ΔN_var`, overlapping duplicate `read_file`, `5`-turn tool velocity spikes, `>= 5m` TTL cold-window piggyback, or configurable soft reminder) — never rigid blocking stops.
+   - **You hold full semantic veto authority**: silently ignore a signal if you are mid-transaction (half-edited files / failing build) OR expect `<= 2` turns to finish the user's request.
+   - Otherwise, keep recall sharp by persisting completed sub-decisions and `file:line` pointers via `nooa_archive`, and route upcoming multi-file search or trial-and-error debugging to `invoke_subagent` / `run_workflow`.
+3. **LSM Checkpoint & Adaptive Dual Exit**:
+   - Never skip verification or rush deliverables due to context notices.
+   - When a major phase closes or after a TTL-cold window, call `nooa_checkpoint` (the server automatically merges all historical `nooa_archive` milestones into an LSM ledger).
+   - Use **adaptive dual exit**: for same-task warm continuation, recommend `/compact` anchored on the checkpoint; for cross-phase transitions or TTL-expired cold windows, trigger `relay: true` to continue cleanly in a fresh window.

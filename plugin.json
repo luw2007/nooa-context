@@ -1,0 +1,12 @@
+{
+  "name": "nooa-context",
+  "displayName": "NOOA Context",
+  "version": "0.1.0",
+  "logo": "assets/logo.svg",
+  "description": "Cache-safe model-driven context management for Antigravity IDE, inspired by NVIDIA NOOA (arXiv:2611.34147): discrete token watermarks, SQLite milestone archiving, and clean checkpoint relay.",
+  "suggestedPrompts": [
+    "用 NOOA Context 检查当前会话的活跃上下文水位线与 Prompt Cache 命中率",
+    "将当前阶段性调研结论归档到 NOOA Context 并附带原始路径指针",
+    "用 NOOA Context 生成当前任务的结构化检查点（Checkpoint）以便干净切换上下文"
+  ]
+}

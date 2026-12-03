@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOOA Context</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/ui/base.css" />
+  <link rel="stylesheet" href="/ui/components.css" />
+</head>
+<body>
+  <div class="sticky-header">
+    <div class="header-row">
+      <div class="brand-group">
+        <span class="brand" title="NOOA Context" style="display:inline-flex;align-items:center;gap:5px;">
+          <svg width="17" height="17" viewBox="0 0 128 128" fill="none" aria-hidden="true" style="flex-shrink:0;border-radius:4px;">
+            <rect x="6" y="6" width="116" height="116" rx="28" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="5"/>
+            <rect x="28" y="88" width="72" height="14" rx="5" fill="#334155"/>
+            <rect x="28" y="64" width="72" height="17" rx="5.5" fill="#10B981"/>
+            <line x1="22" y1="56.5" x2="106" y2="56.5" stroke="#38BDF8" stroke-width="4" stroke-dasharray="6 5"/>
+            <rect x="28" y="28" width="47" height="21" rx="6" fill="#38BDF8"/>
+            <path d="M84 45L94 35M94 35H85.5M94 35V43.5" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>NOOA</span>
+        </span>
+        <div class="mode-switch">
+          <button class="mode-btn active" data-mode="session" id="mode-session-btn">当前会话</button>
+          <button class="mode-btn" data-mode="global" id="mode-global-btn">全局视图</button>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="ttl-pill" class="pill pill-warm">TTL --</span>
+        <span id="global-health-pill" class="pill pill-warm hidden">零击穿</span>
+        <button id="theme-toggle-btn" class="theme-btn" type="button" title="切换浅色/深色主题">跟随</button>
+        <button id="refresh-btn">刷新</button>
+      </div>
+    </div>
+      <div id="conv-picker-wrap" class="conv-picker-wrap">
+        <div class="conv-bar">
+          <button id="conv-picker-btn" class="conv-picker-btn" type="button" aria-expanded="false" aria-controls="conv-dropdown">
+            <span id="conv-picker-label" class="conv-picker-label">加载会话列表...</span>
+            <span class="conv-chevron">▾</span>
+          </button>
+          <button id="back-current-btn" class="conv-back-btn hidden" type="button" title="一键切回当前活跃会话">回当前</button>
+          <button id="open-ide-conv-btn" class="conv-ide-btn hidden" type="button" title="在 IDE 主窗口打开当前选中的历史会话">主窗打开</button>
+        </div>
+        <div id="conv-dropdown" class="conv-dropdown hidden">
+          <div class="conv-drop-tools">
+            <input id="conv-search-input" class="search-input" type="search" placeholder="搜索会话标题或 ID..." autocomplete="off" />
+            <button id="conv-follow-btn" type="button" title="默认关闭：锁定当前会话不自动替换；开启后自动跟随最新活跃主对话">跟随活跃</button>
+            <button id="conv-subagent-btn" type="button" title="显示或隐藏子代理对话">含子代理</button>
+          </div>
+          <div id="conv-options-list" class="conv-options-list"></div>
+        </div>
+      </div>
+  </div>
+
+  <div id="session-view">
+    <div id="hero-card" class="card" data-card-id="hero-card"></div>
+
+    <div class="card action-card tone-green" id="action-card" data-card-id="action-card"></div>
+
+    <div class="card" id="chart-card" data-card-id="chart-card">
+      <div class="section-head card-head-clickable" id="chart-card-head" data-card-head="chart-card">
+        <span class="section-title">上下文与缓存趋势</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="hero-sub" id="chart-head-hint">点击节点下钻</span>
+          <button id="toggle-chart-btn" class="chart-toggle-btn" type="button" aria-expanded="true">收起 ▴</button>
+        </div>
+      </div>
+      <div id="chart-body" class="card-body-wrap" data-card-body="chart-card">
+        <div class="legend">
+          <span><i class="dot" style="background:var(--nc-green)"></i>热缓存</span>
+          <span><i class="dot" style="background:var(--nc-amber)"></i>未命中</span>
+          <span><i class="dot" style="background:var(--nc-cyan)"></i>命中率</span>
+          <span><i class="dot" style="background:var(--nc-red)"></i>中断</span>
+          <span><i class="dot" style="background:var(--nc-purple)"></i>压缩</span>
+        </div>
+        <div id="chart-wrap"></div>
+        <div class="stepper">
+          <button id="prev-turn-btn">上一轮</button>
+          <span id="stepper-label" class="mono">Turn - / -</span>
+          <button id="next-turn-btn">下一轮</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="req-card" data-card-id="req-card">
+      <div class="section-head card-head-clickable" id="req-card-head" data-card-head="req-card">
+        <span class="section-title" id="req-card-title">单轮明细拆解</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="hero-sub mono" id="req-card-hint"></span>
+          <button id="toggle-req-btn" class="chart-toggle-btn" type="button" aria-expanded="true">收起 ▴</button>
+        </div>
+      </div>
+      <div id="req-card-body" class="card-body-wrap" data-card-body="req-card">
+        <div id="req-header"></div>
+        <div class="tab-bar">
+          <button class="tab-btn active" data-tab="compose">构成</button>
+          <button class="tab-btn" data-tab="diagnose" id="tab-diagnose-btn">诊断</button>
+          <button class="tab-btn" data-tab="delta" id="tab-delta-btn">本轮新增</button>
+          <button class="tab-btn" data-tab="top" id="tab-top-btn">大体积</button>
+          <button class="tab-btn" data-tab="nooa" id="tab-nooa-btn">记忆库</button>
+        </div>
+        <div id="req-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="global-view" class="hidden">
+    <div id="global-roi-card" class="card" data-card-id="global-roi-card"></div>
+    <div id="global-exec-card" class="card" data-card-id="global-exec-card"></div>
+    <div class="card" id="global-chart-card" data-card-id="global-chart-card">
+      <div class="section-head card-head-clickable" id="global-chart-head" data-card-head="global-chart-card">
+        <span class="section-title">跨会话峰值与命中趋势</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="hero-sub" id="global-chart-hint">点击柱条切入会话</span>
+          <button id="toggle-global-chart-btn" class="chart-toggle-btn" type="button" aria-expanded="true">收起 ▴</button>
+        </div>
+      </div>
+      <div id="global-chart-body" class="card-body-wrap" data-card-body="global-chart-card">
+        <div class="legend">
+          <span><i class="dot" style="background:var(--nc-cyan)"></i>增量归档</span>
+          <span><i class="dot" style="background:var(--nc-amber)"></i>超提醒线</span>
+          <span><i class="dot" style="background:var(--nc-green)"></i>稳态命中</span>
+        </div>
+        <div id="global-chart-wrap"></div>
+      </div>
+    </div>
+    <div class="card" id="global-detail-card" data-card-id="global-detail-card">
+      <div class="section-head" id="global-detail-head" style="margin-bottom:0;">
+        <span class="section-title">会话与方案明细</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="hero-sub" id="global-detail-hint"></span>
+          <span class="pin-tag" title="全局视图核心列表常驻展开，不可收起">常驻</span>
+        </div>
+      </div>
+      <div id="global-detail-card-body" class="card-body-wrap">
+        <div class="tab-bar-4">
+          <button class="gtab-btn active" data-gtab="sessions" id="gtab-sessions-btn">会话列表</button>
+          <button class="gtab-btn" data-gtab="archives" id="gtab-archives-btn">归档</button>
+          <button class="gtab-btn" data-gtab="checkpoints" id="gtab-checkpoints-btn">检查点</button>
+          <button class="gtab-btn" data-gtab="compare" id="gtab-compare-btn">原理对比</button>
+        </div>
+        <div id="global-detail-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="raw-modal-backdrop" class="modal-backdrop hidden">
+    <div id="raw-modal" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <div class="modal-head-text">
+          <div id="modal-title" class="modal-title"></div>
+          <div id="modal-meta" class="modal-meta"></div>
+        </div>
+        <div class="modal-head-actions">
+          <button id="modal-copy-btn">复制</button>
+          <button id="modal-close-btn">关闭</button>
+        </div>
+      </div>
+      <div id="modal-body" class="modal-body">
+        <pre id="modal-text" class="modal-pre"></pre>
+      </div>
+      <div class="modal-footer">
+        <span id="modal-progress" class="mono" style="color:var(--nc-muted)"></span>
+        <button id="modal-load-more-btn" class="modal-more-btn hidden">加载更多</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/ui/core.js"></script>
+  <script src="/ui/hero.js"></script>
+  <script src="/ui/chart.js"></script>
+  <script src="/ui/modal-and-list.js"></script>
+  <script src="/ui/request-panel.js"></script>
+  <script src="/ui/global-and-app.js"></script>
+</body>
+</html>

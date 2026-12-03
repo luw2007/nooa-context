@@ -1,0 +1,11 @@
+{
+  "nooa-context-budget": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/pre-invocation.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}
