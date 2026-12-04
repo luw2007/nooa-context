@@ -52,11 +52,11 @@ function invokeHook(stdinPayload, extraEnv = {}) {
 }
 
 describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", () => {
-  it("enforces minActiveTokens floor, triggers incremental_archive on ΔN_var >= 50K, respects 8-turn cooldown + max 1 retry, and supports configurable non-blocking envelope", () => {
+  it("does not inject incremental_archive on ΔN_var growth, supports configurable non-blocking envelope, and respects 8-turn cooldown + max 1 retry", () => {
     const cid = "hook-v2-conv-1";
     const baseMs = Date.parse("2026-12-03T04:00:00.000Z");
 
-    // Turn 1: 20K static prefix -> ΔN_var = 0 -> silent
+    // Turn 1: 20K static prefix -> silent
     const turns = [{ uncached: 20000, cacheRead: 0, createdAt: new Date(baseMs).toISOString() }];
     writeTrajectory(turns);
     let res = evaluatePreInvocation(
@@ -65,7 +65,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     );
     assert.deepEqual(res, {});
 
-    // Turn 2: grows by +160K variable (active 180K < 250K minActiveTokens floor) -> still silent
+    // Turn 2: grows by +160K variable (active 180K < 250K floor) -> silent
     turns.push({ uncached: 160000, cacheRead: 20000, createdAt: new Date(baseMs + 20000).toISOString() });
     writeTrajectory(turns);
     res = evaluatePreInvocation(
@@ -74,64 +74,21 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     );
     assert.deepEqual(res, {});
 
-    // Turn 3: active crosses 255K (>= 250K floor) with ΔN_var = 235K (bucket=4) -> fires incremental_archive
+    // Turn 3: active crosses 255K with ΔN_var = 235K -> incremental_archive disabled -> silent
     turns.push({ uncached: 75000, cacheRead: 180000, createdAt: new Date(baseMs + 35000).toISOString() });
     writeTrajectory(turns);
     res = evaluatePreInvocation(
       { conversationId: cid, transcriptPath: tmpTranscript },
       { dbPath: tmpDb, nowMs: baseMs + 40000 }
     );
-    assert.equal(res.injectSteps?.length, 1);
-    const msg1 = res.injectSteps[0].systemMessage.systemMessage;
-    assert.match(msg1, /<nooa_context_signal kind="incremental_archive"/);
-    assert.match(msg1, /VETO & IGNORE/);
-
-    // Turns 4..10 (within 8-turn cooldown) -> completely silent (zero prompt spam)
-    for (let i = 0; i < 7; i++) {
-      turns.push({
-        uncached: 500,
-        cacheRead: 255000 + i * 500,
-        createdAt: new Date(baseMs + (50 + i * 10) * 1000).toISOString()
-      });
-    }
-    writeTrajectory(turns);
-    res = evaluatePreInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 125000 }
-    );
     assert.deepEqual(res, {});
 
-    // Turn 11 (8 turns after Turn 3, still bucket=4) -> retries once (maxRetries = 1)
-    turns.push({ uncached: 500, cacheRead: 258500, createdAt: new Date(baseMs + 130000).toISOString() });
+    // Turn 4: crosses configurable soft envelope (380K with envelopeTokens=350K) -> non-blocking envelope_notice + offline recovery pack
+    turns.push({ uncached: 5000, cacheRead: 375000, createdAt: new Date(baseMs + 50000).toISOString() });
     writeTrajectory(turns);
     res = evaluatePreInvocation(
       { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 140000 }
-    );
-    assert.equal(res.injectSteps?.length, 1);
-    assert.match(res.injectSteps[0].systemMessage.systemMessage, /kind="incremental_archive"/);
-
-    // Turns 12..20 (still bucket=4) -> retry cap reached for same episode -> silent
-    for (let i = 0; i < 9; i++) {
-      turns.push({
-        uncached: 500,
-        cacheRead: 259000 + i * 200,
-        createdAt: new Date(baseMs + (150 + i * 10) * 1000).toISOString()
-      });
-    }
-    writeTrajectory(turns);
-    res = evaluatePreInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 250000 }
-    );
-    assert.deepEqual(res, {});
-
-    // Configurable soft envelope (e.g. 380K with envelopeTokens=350K) -> non-blocking envelope_notice + offline recovery pack
-    turns.push({ uncached: 5000, cacheRead: 375000, createdAt: new Date(baseMs + 260000).toISOString() });
-    writeTrajectory(turns);
-    res = evaluatePreInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 270000 }
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 60000 }
     );
     assert.equal(res.injectSteps?.length, 1);
     const envMsg = res.injectSteps[0].systemMessage.systemMessage;
@@ -139,6 +96,46 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.match(envMsg, /non_blocking="true"/);
     assert.match(envMsg, /NOT a hard stop/);
     assert.ok(fs.existsSync(path.join(tmpDir, "recovery", `${cid}.md`)));
+
+    // Turns 5..11 (within 8-turn cooldown) -> completely silent
+    for (let i = 0; i < 7; i++) {
+      turns.push({
+        uncached: 500,
+        cacheRead: 380000 + i * 500,
+        createdAt: new Date(baseMs + (70 + i * 10) * 1000).toISOString()
+      });
+    }
+    writeTrajectory(turns);
+    res = evaluatePreInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 145000 }
+    );
+    assert.deepEqual(res, {});
+
+    // Turn 12 (8 turns after Turn 4, same 350K-400K bucket) -> retries once (maxRetries = 1)
+    turns.push({ uncached: 500, cacheRead: 383500, createdAt: new Date(baseMs + 150000).toISOString() });
+    writeTrajectory(turns);
+    res = evaluatePreInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 160000 }
+    );
+    assert.equal(res.injectSteps?.length, 1);
+    assert.match(res.injectSteps[0].systemMessage.systemMessage, /kind="envelope_notice"/);
+
+    // Turns 13..21 (same bucket) -> retry cap reached -> silent
+    for (let i = 0; i < 9; i++) {
+      turns.push({
+        uncached: 500,
+        cacheRead: 384000 + i * 200,
+        createdAt: new Date(baseMs + (170 + i * 10) * 1000).toISOString()
+      });
+    }
+    writeTrajectory(turns);
+    res = evaluatePreInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 270000 }
+    );
+    assert.deepEqual(res, {});
 
     // Setting envelopeTokens=0 disables envelope notice completely
     const cidDisabled = "hook-v2-disabled-env";

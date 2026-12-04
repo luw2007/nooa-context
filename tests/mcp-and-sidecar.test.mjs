@@ -6,6 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
+import { extractConversationIdFromPath, normalizeProjectId, resolveRelayScope } from "../lib/relay.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-e2e-test-"));
@@ -450,6 +451,100 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       }
     } finally {
       child.kill();
+    }
+  });
+
+  it("resolves relay scope without leaking outside-of-project or guessing ambiguous default sessions", async () => {
+    assert.equal(normalizeProjectId("outside-of-project"), "");
+    assert.equal(normalizeProjectId("  proj-123  "), "proj-123");
+    assert.equal(
+      extractConversationIdFromPath("/Users/test/.gemini/antigravity/brain/conv-abc-123"),
+      "conv-abc-123"
+    );
+    assert.equal(extractConversationIdFromPath("/tmp/nooa-e2e-test-xyz"), "");
+
+    let getConvCalls = [];
+    let listConvsPayload = [];
+    const mockLs = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const body = raw ? JSON.parse(raw) : {};
+        if (req.method === "POST" && req.url === "/product.v1.ConversationService/GetConversation") {
+          getConvCalls.push(body.conversationId);
+          if (body.conversationId === "conv-outside") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ id: "conv-outside", metadata: { projectId: "outside-of-project" } }));
+            return;
+          }
+          if (body.conversationId === "conv-proj") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                id: "conv-proj",
+                metadata: { projectId: "proj-source", environmentId: "env-source" }
+              })
+            );
+            return;
+          }
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        if (req.method === "POST" && req.url === "/product.v1.ConversationService/ListConversations") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ conversations: listConvsPayload }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    await new Promise((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
+    const addr = `127.0.0.1:${mockLs.address().port}`;
+    const prevEnvProj = process.env.ANTIGRAVITY_PROJECT_ID;
+    process.env.ANTIGRAVITY_PROJECT_ID = "proj-stale-env";
+
+    try {
+      // 1. Source is outside-of-project -> omit projectId and do NOT fall back to stale env project
+      const outside = await resolveRelayScope(addr, "csrf", "conv-outside");
+      assert.equal(outside.known, true);
+      assert.equal(outside.projectId, "");
+      assert.equal(outside.environmentId, "");
+
+      // 2. Source has real projectId + environmentId -> inherit both
+      const real = await resolveRelayScope(addr, "csrf", "conv-proj");
+      assert.equal(real.known, true);
+      assert.equal(real.projectId, "proj-source");
+      assert.equal(real.environmentId, "env-source");
+
+      // 3. Default cid -> skips GetConversation("default") and uses sole RUN_STATE_RUNNING conversation
+      getConvCalls = [];
+      listConvsPayload = [
+        { id: "conv-idle", metadata: { projectId: "proj-other" }, state: { runState: "RUN_STATE_IDLE" } },
+        { id: "conv-active", metadata: { projectId: "proj-running", environmentId: "env-r" }, state: { runState: "RUN_STATE_RUNNING" } }
+      ];
+      const sole = await resolveRelayScope(addr, "csrf", "default");
+      assert.deepEqual(getConvCalls, []);
+      assert.equal(sole.known, true);
+      assert.equal(sole.resolvedConversationId, "conv-active");
+      assert.equal(sole.projectId, "proj-running");
+      assert.equal(sole.environmentId, "env-r");
+
+      // 4. Default cid with multiple running conversations -> does not guess, falls back safely
+      listConvsPayload = [
+        { id: "conv-r1", metadata: { projectId: "proj-1" }, state: { runState: "RUN_STATE_RUNNING" } },
+        { id: "conv-r2", metadata: { projectId: "proj-2" }, state: { runState: "RUN_STATE_RUNNING" } }
+      ];
+      const ambiguous = await resolveRelayScope(addr, "csrf", "default");
+      assert.equal(ambiguous.known, false);
+      assert.equal(ambiguous.projectId, "proj-stale-env");
+      assert.equal(ambiguous.environmentId, "");
+    } finally {
+      if (prevEnvProj === undefined) delete process.env.ANTIGRAVITY_PROJECT_ID;
+      else process.env.ANTIGRAVITY_PROJECT_ID = prevEnvProj;
+      mockLs.close();
     }
   });
 });

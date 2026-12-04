@@ -2,10 +2,18 @@
 
 A zero-dependency, cache-safe model-driven context management & quantifiable telemetry plugin for **Google Antigravity IDE / Antigravity 2.0**, paying tribute to NVIDIA's **NOOA** (`NVIDIA-NeMo/labs-OO-Agents`) and *"Letting Models Manage Their Own Context: Where We Stand"* (`arXiv:2611.34147`).
 
+## Core Philosophy & Lineage
+
+- **Model-Driven over Harness-Driven (NVIDIA NOOA Paradigm)**: Rather than relying on rigid harness rules that blindly truncate tool outputs or force compaction on fixed schedules, `nooa-context` hands context governance back to the model via a lightweight Context API (`nooa_status`, `nooa_archive`, `nooa_retrieve`, `nooa_checkpoint`) paired with objective, non-blocking physical signals and full **semantic veto** authority.
+- **Translated for Cloud Prefix Caching**: Original NOOA mid-history edits rely on local inference-engine Suffix KV Cache Reuse (e.g., SGLang). Cloud APIs only support prefix caching, where mutating middle turns causes cache thrashing. `nooa-context` translates NOOA into **strictly append-only trajectories** (`>=95%` warm hit rate), externalized SQLite FTS5 working memory, and high-ROI clean resets (`/compact` or Zero-Inference Recovery Pack relay). See [docs/CACHE_ANALYSIS.md](./docs/CACHE_ANALYSIS.md).
+- **Clear Ecosystem Boundary (Session Lifecycle, Not Tool-Call Interception)**:
+  - Upstream search (`agy-fast`, `argo`), `PreToolUse` I/O guards (`context-mode`, `agy-tune`), and shell compressors (`rtk`) constrain *single-step* I/O bloat.
+  - `nooa-context` stays strictly out of `PreToolUse` interception and owns **session-level lifecycle & Prompt Cache economics**: real `transcript.jsonl` bill attribution, milestone memory, and deciding *when* to continue, archive, or relay cleanly.
+
 ## Why `nooa-context`?
 
-- **Independent from `context-mode` & `agy-powertools`**: Leaves `Domush/antigravity-plugin-context-mode` and `agy-powertools` untouched. Pair `context-mode` (`ctx_search` / `ctx_execute`) for raw large-file/log indexing with `nooa-context` for session-level budget awareness, milestone archiving, clean checkpoint relay, and quantifiable per-request context drill-down.
-- **Zero Prompt Cache Thrashing**: Keeps the main conversation strictly append-only (`>=95%` warm cache hit rate). See [docs/CACHE_ANALYSIS.md](./docs/CACHE_ANALYSIS.md) for the mathematical and empirical proof.
+- **Composable & Conflict-Free**: Leaves `context-mode`, `agy-powertools`, `agy-fast`, and `rtk` untouched. Pair single-step I/O guards with `nooa-context` for session-level budget awareness, milestone archiving, clean checkpoint relay, and quantifiable per-request context drill-down.
+- **Zero Prompt Cache Thrashing**: Keeps the main conversation strictly append-only (`>=95%` warm cache hit rate) and stays silent (`{}`) below the active-token floor and during cooldowns.
 
 ## Architecture
 

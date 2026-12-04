@@ -44,10 +44,10 @@ function renderHero() {
       ? "cold"
       : reg.key;
   const effectiveRegimeLabel = reg.unackedOverEnvelope
-    ? "超提醒线未履约"
+    ? t("超提醒线未履约", "Over Notice (Unacked)")
     : effectiveColdOpportunity
-      ? "零成本冷窗"
-      : reg.labelZh;
+      ? t("零成本冷窗", "Zero-Cost Cold Window")
+      : (state.lang === "en" ? (reg.key || "cruise") : reg.labelZh);
   const regimePillCls =
     effectiveRegimeKey === "envelope_notice"
       ? "pill-danger"
@@ -68,12 +68,12 @@ function renderHero() {
   const kind = liveColdByTtl ? "cold" : (s.lastTurnStartKind || "cold");
   const kindCls = kind === "warm" ? "pill-warm" : (kind === "partial" ? "pill-partial" : "pill-cold");
   const archCount = (nooa.archives || []).length;
-  const cpLabel = nooa.latestCheckpoint ? `CP#${nooa.latestCheckpoint.id}` : "无CP";
+  const cpLabel = nooa.latestCheckpoint ? `CP#${nooa.latestCheckpoint.id}` : t("无CP", "No CP");
   const runway = s.runway || {};
   const burnRate = runway.burnRatePerTurn || 0;
   const sentCount = sig.totalSignalsSent || 0;
   const ackedCount = sig.totalSignalsAcked || 0;
-  const compLabel = sentCount > 0 ? `${ackedCount}/${sentCount}` : "静默";
+  const compLabel = sentCount > 0 ? `${ackedCount}/${sentCount}` : t("静默", "Idle");
 
   const coldFirstSave = liveColdByTtl
     ? Math.max(0, Math.round(active - Math.max(4000, Math.round(active * 0.16))))
@@ -97,16 +97,40 @@ function renderHero() {
   const hasSessionOverride = Boolean(cfgObj.hasSessionOverride);
   const activeCfgScope = state.cfgScope || (hasSessionOverride ? "session" : "global");
   const presetMap = {
-    tight: { label: "省流精控", sub: "120K · 180K", desc: "适配 200K 或严控成本：120K 起效 · 180K 提醒 · 30K 归档 · 8K/轮增速 · 5轮冷却" },
-    balanced: { label: "平衡推荐", sub: "250K · 350K", desc: "适配 500K 主力研发：250K 起效 · 350K 提醒 · 50K 归档 · 12K/轮增速 · 8轮冷却" },
-    relaxed: { label: "长程免扰", sub: "300K · 460K", desc: "适配 500K–1M 低打扰长跑：300K 起效 · 460K 提醒 · 80K 归档 · 20K/轮增速 · 12轮冷却" }
+    tight: {
+      label: t("省流精控", "Tight"),
+      sub: "120K · 180K",
+      desc: t(
+        "适配 200K 或严控成本：120K 起效 · 180K 提醒 · 30K 归档 · 8K/轮增速 · 5轮冷却",
+        "For 200K or tight budgets: 120K floor · 180K notice · 30K archive · 8K/turn velocity · 5t cooldown"
+      )
+    },
+    balanced: {
+      label: t("平衡推荐", "Balanced"),
+      sub: "250K · 350K",
+      desc: t(
+        "适配 500K 主力研发：250K 起效 · 350K 提醒 · 50K 归档 · 12K/轮增速 · 8轮冷却",
+        "For 500K daily dev: 250K floor · 350K notice · 50K archive · 12K/turn velocity · 8t cooldown"
+      )
+    },
+    relaxed: {
+      label: t("长程免扰", "Relaxed"),
+      sub: "300K · 460K",
+      desc: t(
+        "适配 500K–1M 低打扰长跑：300K 起效 · 460K 提醒 · 80K 归档 · 20K/轮增速 · 12轮冷却",
+        "For 500K–1M long runs: 300K floor · 460K notice · 80K archive · 20K/turn velocity · 12t cooldown"
+      )
+    }
   };
   const curMinActiveTok = cfgObj.minActiveTokens ?? thresholds.minActiveTokens ?? 250000;
-  const presetBadgeLabel = presetMap[activePreset] ? presetMap[activePreset].label : "自定义";
+  const presetBadgeLabel = presetMap[activePreset] ? presetMap[activePreset].label : t("自定义", "Custom");
   const presetDesc = presetMap[activePreset]
     ? presetMap[activePreset].desc
-    : `自定义策略：起效 ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限"} · 提醒 ${envTok > 0 ? fmtK(envTok) : "关"} · 步长 ${fmtK(thresholds.deltaVarTokens || 50000)} · 冷却 ${thresholds.cooldownTurns || 8}轮`;
-  const envLabel = envTok > 0 ? fmtK(envTok) : "关";
+    : t(
+        `自定义策略：起效 ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限"} · 提醒 ${envTok > 0 ? fmtK(envTok) : "关"} · 步长 ${fmtK(thresholds.deltaVarTokens || 50000)} · 冷却 ${thresholds.cooldownTurns || 8}轮`,
+        `Custom: floor ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "none"} · notice ${envTok > 0 ? fmtK(envTok) : "off"} · step ${fmtK(thresholds.deltaVarTokens || 50000)} · cooldown ${thresholds.cooldownTurns || 8}t`
+      );
+  const envLabel = envTok > 0 ? fmtK(envTok) : t("关", "Off");
   const cfgOpen = Boolean(state.envCfgOpen);
   const fineOpen = Boolean(state.fineCfgOpen);
   const curVelTok = cfgObj.toolVelocityTokens ?? thresholds.toolVelocityTokens ?? 12000;
@@ -116,78 +140,73 @@ function renderHero() {
   const curTtl = state.pendingTtlSec ?? cfgObj.ttlSeconds ?? thresholds.ttlSeconds ?? 300;
   const heroHintText = `${fmtK(active)} · Hit ${liveColdByTtl ? 0 : (s.lastTurnCacheHitPct ?? 0)}% · ${effectiveRegimeLabel}`;
 
-  const dupNames = (diag?.duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
   const compactCmd = buildCompactCommand(state.session, diag);
-  const governPrompt = reg.envelopeExceeded
-    ? `当前上下文已达 ${fmtK(active)}（超过可配置软提醒线，非阻塞）。请先完成当前原子步验证，再调用 nooa_checkpoint（服务端会自动合并历史归档）；同任务延续用 /compact，换阶段用 relay: true。`
-    : `当前增量冗余约 ${fmtK(diag?.reclaimableTokens || 0)}（${dupNames || "长工具输出"}）。若你正处于未闭合跨文件修改或剩 <=2 轮收尾可直接忽略；否则请先调用 nooa_archive 沉淀当前阶段，并将后续多文件检索交给 invoke_subagent。`;
-  const canSendLive = Boolean(window.sidecar && window.sidecar.agent && window.sidecar.agent.sendMessage);
-  const governLabel = canSendLive ? "让 AI 归档进度" : "复制归档指令";
 
   const plainStatusMap = {
-    cruise: "热缓存巡航",
-    storm: "增长较快",
-    cold: "冷窗可接力",
-    envelope_notice: "已超提醒线"
+    cruise: t("热缓存巡航", "Warm Cruise"),
+    storm: t("增长较快", "Fast Growth"),
+    cold: t("冷窗可接力", "Cold Relay Ready"),
+    envelope_notice: t("已超提醒线", "Over Notice")
   };
   const displayRegimeLabel = plainStatusMap[effectiveRegimeKey] || effectiveRegimeLabel;
   const missTotal = Number(s.totalMissTokens) || 0;
   const missColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "var(--nc-text)");
+  const missSubColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "inherit");
 
   document.getElementById("hero-card").innerHTML = `
     <div class="section-head" id="hero-card-head" style="margin-bottom:0;">
-      <span class="section-title">上下文概览与策略</span>
-      <span class="pin-tag" title="核心锚点区块常驻展开，不可收起">常驻</span>
+      <span class="section-title">${t("上下文概览与策略", "Context Overview & Policy")}</span>
+      <span class="pin-tag" title="${t("核心锚点区块常驻展开，不可收起", "Pinned anchor card")}">${t("常驻", "Pinned")}</span>
     </div>
     <div id="hero-card-body" class="card-body-wrap">
     <div class="hero-top">
       <div>
         <div class="hero-num">${esc(fmtK(active))} <span class="pill ${regimePillCls}">${esc(displayRegimeLabel)}</span></div>
-        <div class="hero-sub">上限 ${esc(fmtK(thresholds.modelWindowTokens || 500000))} · ${esc(s.totalTurns || 0)} 轮 · 均增 +${esc(fmtK(burnRate))}/轮</div>
+        <div class="hero-sub">${t(`上限 ${esc(fmtK(thresholds.modelWindowTokens || 500000))} · ${esc(s.totalTurns || 0)} 轮 · 均增 +${esc(fmtK(burnRate))}/轮`, `Cap ${esc(fmtK(thresholds.modelWindowTokens || 500000))} · ${esc(s.totalTurns || 0)} turns · +${esc(fmtK(burnRate))}/turn`)} · <span style="color:${missSubColor}">${t(`总计 Miss ${esc(fmtK(missTotal))}`, `Total Miss ${esc(fmtK(missTotal))}`)}</span></div>
       </div>
       <div style="text-align:right">
         <div class="mono" style="font-size:15px;font-weight:700;color:${liveColdByTtl ? "var(--nc-muted)" : "var(--nc-green)"}">${esc(liveColdByTtl ? 0 : (s.lastTurnCacheHitPct ?? 0))}%</div>
-        <div style="font-size:9.5px;color:var(--nc-muted)">${liveColdByTtl ? "续聊需全价重算" : "热缓存省 90%"}</div>
+        <div style="font-size:9.5px;color:var(--nc-muted)">${liveColdByTtl ? t("续聊需全价重算", "Full-price cold recompute") : t("热缓存省 90%", "Warm cache 90% off")}</div>
       </div>
     </div>
     <div class="budget-wrap">
       <div style="width:${cacheW}%;background:var(--nc-green)"></div>
       <div style="width:${uncachedW}%;background:var(--nc-amber)"></div>
-      <div class="budget-tick" style="left:${ttftPos}%" title="150K 响应延迟拐点"></div>
-      ${envPos ? `<div class="budget-tick" style="left:${envPos}%;background:var(--nc-red)" title="可配置提醒线: ${esc(fmtK(envTok))}"></div>` : ""}
+      <div class="budget-tick" style="left:${ttftPos}%" title="${t("150K 响应延迟拐点", "150K TTFT latency cliff")}"></div>
+      ${envPos ? `<div class="budget-tick" style="left:${envPos}%;background:var(--nc-red)" title="${t(`可配置提醒线: ${esc(fmtK(envTok))}`, `Notice line: ${esc(fmtK(envTok))}`)}"></div>` : ""}
     </div>
     <div class="budget-labels">
       <span>0</span>
-      <span>150K 拐点</span>
-      ${envTok > 0 ? `<span style="color:var(--nc-red)">提醒 ${esc(fmtK(envTok))}</span>` : `<span>提醒关闭</span>`}
+      <span>${t("150K 拐点", "150K Cliff")}</span>
+      ${envTok > 0 ? `<span style="color:var(--nc-red)">${t("提醒", "Notice")} ${esc(fmtK(envTok))}</span>` : `<span>${t("提醒关闭", "Notice Off")}</span>`}
       <span>${esc(fmtK(Math.round(cap)))}</span>
     </div>
     <div class="micro-grid">
-      <div class="micro-box" title="本会话所有轮次未命中缓存的 Token 总和 sum(token miss)；当前新增变量 +${esc(fmtK(reg.deltaVarTokens || 0))}">
-        <div class="micro-k">累计未命中</div>
+      <div class="micro-box" title="${t(`本会话所有轮次未命中缓存的 Token 总和 sum(token miss)；当前新增变量 +${esc(fmtK(reg.deltaVarTokens || 0))}`, `Total uncached tokens sum(token miss); Δvar +${esc(fmtK(reg.deltaVarTokens || 0))}`)}">
+        <div class="micro-k">${t("累计未命中", "Total Miss")}</div>
         <div class="micro-v" style="color:${missColor}">${esc(fmtK(missTotal))}</div>
       </div>
-      <button id="jump-break-btn" class="micro-btn" title="点击跳转到最近一次缓存中断；右侧为建议响应情况">
-        <div class="micro-k">中断 / 响应</div>
-        <div class="micro-v" style="color:${(s.cacheBreakCount || 0) > 0 ? "var(--nc-red)" : "var(--nc-text)"}">${esc(s.cacheBreakCount ?? 0)}次 · ${esc(compLabel)}</div>
+      <button id="jump-break-btn" class="micro-btn" title="${t("点击跳转到最近一次缓存中断；右侧为建议响应情况", "Jump to latest cache break; right shows signal acks")}">
+        <div class="micro-k">${t("中断 / 响应", "Breaks / Ack")}</div>
+        <div class="micro-v" style="color:${(s.cacheBreakCount || 0) > 0 ? "var(--nc-red)" : "var(--nc-text)"}">${esc(s.cacheBreakCount ?? 0)}${t("次", "x")} · ${esc(compLabel)}</div>
       </button>
-      <div class="micro-box" title="已保存的记忆归档条数与最新检查点">
-        <div class="micro-k">归档 / 检查点</div>
-        <div class="micro-v">${esc(archCount)}归 · ${esc(cpLabel)}</div>
+      <div class="micro-box" title="${t("已保存的记忆归档条数与最新检查点", "Saved milestone archives and latest checkpoint")}">
+        <div class="micro-k">${t("归档 / 检查点", "Archives / CP")}</div>
+        <div class="micro-v">${esc(archCount)}${t("归", "a")} · ${esc(cpLabel)}</div>
       </div>
     </div>
     <div class="env-cfg-row">
-      <span>策略 <strong class="mono">${esc(presetBadgeLabel)}</strong>${hasSessionOverride ? `<span class="scope-pill">本会话</span>` : ""} · 起效 <span class="mono">${esc(curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限")}</span> · 提醒 <span class="mono">${esc(envLabel)}</span> · 步长 <span class="mono">${esc(fmtK(thresholds.deltaVarTokens || 50000))}</span></span>
-      <button id="toggle-env-cfg" class="env-preset-btn">${cfgOpen ? "收起" : "策略配置"}</button>
+      <span>${t("策略", "Policy")} <strong class="mono">${esc(presetBadgeLabel)}</strong>${hasSessionOverride ? `<span class="scope-pill">${t("本会话", "Session")}</span>` : ""} · ${t("起效", "Floor")} <span class="mono">${esc(curMinActiveTok > 0 ? fmtK(curMinActiveTok) : t("不限", "None"))}</span> · ${t("提醒", "Notice")} <span class="mono">${esc(envLabel)}</span> · ${t("步长", "Step")} <span class="mono">${esc(fmtK(thresholds.deltaVarTokens || 50000))}</span></span>
+      <button id="toggle-env-cfg" class="env-preset-btn">${cfgOpen ? t("收起", "Close") : t("策略配置", "Policy")}</button>
     </div>
     ${cfgOpen ? `
       <div class="env-cfg-panel">
         <div class="scope-row">
           <div class="scope-seg">
-            <button type="button" data-cfg-scope="session" class="${activeCfgScope === "session" ? "active" : ""}">仅当前会话</button>
-            <button type="button" data-cfg-scope="global" class="${activeCfgScope === "global" ? "active" : ""}">全局默认</button>
+            <button type="button" data-cfg-scope="session" class="${activeCfgScope === "session" ? "active" : ""}">${t("仅当前会话", "This Session")}</button>
+            <button type="button" data-cfg-scope="global" class="${activeCfgScope === "global" ? "active" : ""}">${t("全局默认", "Global Default")}</button>
           </div>
-          ${hasSessionOverride ? `<button type="button" id="clear-session-cfg-btn" class="env-preset-btn" title="清除本会话独立覆盖，恢复继承全局策略">继承全局</button>` : ""}
+          ${hasSessionOverride ? `<button type="button" id="clear-session-cfg-btn" class="env-preset-btn" title="${t("清除本会话独立覆盖，恢复继承全局策略", "Clear session override and inherit global policy")}">${t("继承全局", "Inherit Global")}</button>` : ""}
         </div>
         <div class="preset-grid">
           ${["tight", "balanced", "relaxed"].map((pid) => `
@@ -197,52 +216,52 @@ function renderHero() {
             </button>
           `).join("")}
         </div>
-        <div class="preset-desc">${esc(presetDesc)}${activeCfgScope === "session" ? "（保存仅作用于当前会话）" : "（保存为全局默认策略）"}</div>
+        <div class="preset-desc">${esc(presetDesc)}${activeCfgScope === "session" ? t("（保存仅作用于当前会话）", " (applies to this session only)") : t("（保存为全局默认策略）", " (saves as global default)")}</div>
         <button type="button" id="toggle-fine-cfg" class="fine-toggle-btn">
-          <span>精细化调整（6 维物理阈值）</span>
-          <span>${fineOpen ? "收起 ▴" : "展开 ▾"}</span>
+          <span>${t("精细化调整（6 维物理阈值）", "Fine-Tune (6 Physical Thresholds)")}</span>
+          <span>${fineOpen ? t("收起 ▴", "Collapse ▴") : t("展开 ▾", "Expand ▾")}</span>
         </button>
         ${fineOpen ? `
           <div class="fine-grid">
             <div class="fine-field">
-              <label for="cfg-min-active-k">0. 治理起效门槛 (K, 0=不限)</label>
+              <label for="cfg-min-active-k">${t("0. 治理起效门槛 (K, 0=不限)", "0. Active Floor (K, 0=none)")}</label>
               <input id="cfg-min-active-k" type="number" min="0" step="10" value="${Math.round(curMinActiveTok / 1000)}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-envelope-k">1. 提醒线 (K, 0=关)</label>
+              <label for="cfg-envelope-k">${t("1. 提醒线 (K, 0=关)", "1. Notice Line (K, 0=off)")}</label>
               <input id="cfg-envelope-k" type="number" min="0" step="10" value="${Math.round(envTok / 1000)}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-delta-k">2. 归档步长 (K)</label>
+              <label for="cfg-delta-k">${t("2. 归档步长 (K)", "2. Archive Step (K)")}</label>
               <input id="cfg-delta-k" type="number" min="5" step="5" value="${Math.round((thresholds.deltaVarTokens || 50000) / 1000)}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-vel-k">3a. 工具增速门槛 (K/轮)</label>
+              <label for="cfg-vel-k">${t("3a. 工具增速门槛 (K/轮)", "3a. Tool Velocity (K/turn)")}</label>
               <input id="cfg-vel-k" type="number" min="0" step="1" value="${Math.round(curVelTok / 1000)}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-dup-k">3b. 重复读门槛 (K, 0=关)</label>
+              <label for="cfg-dup-k">${t("3b. 重复读门槛 (K, 0=关)", "3b. Dup Read Floor (K, 0=off)")}</label>
               <input id="cfg-dup-k" type="number" min="0" step="1" value="${Math.round(curDupTok / 1000)}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-cooldown">4. 退避冷却 (轮, 2-30)</label>
+              <label for="cfg-cooldown">${t("4. 退避冷却 (轮, 2-30)", "4. Cooldown (turns, 2-30)")}</label>
               <input id="cfg-cooldown" type="number" min="2" max="30" step="1" value="${curCooldown}" />
             </div>
             <div class="fine-field">
-              <label for="cfg-cold-k">5a. 冷窗最低冗余 (K)</label>
+              <label for="cfg-cold-k">${t("5a. 冷窗最低冗余 (K)", "5a. Cold Reclaim Min (K)")}</label>
               <input id="cfg-cold-k" type="number" min="0" step="5" value="${Math.round(curColdTok / 1000)}" />
             </div>
           </div>
           <div class="fine-field">
-            <label>5b. 云端缓存 TTL 档位（需匹配模型服务端真实 TTL）</label>
+            <label>${t("5b. 云端缓存 TTL 档位（需匹配模型服务端真实 TTL）", "5b. Cloud Cache TTL (match provider TTL)")}</label>
             <div class="ttl-seg">
-              <button type="button" data-ttl-opt="300" class="${curTtl <= 600 ? "active" : ""}">标准 5 分钟 (300s)</button>
-              <button type="button" data-ttl-opt="3600" class="${curTtl > 600 ? "active" : ""}">扩展 1 小时 (3600s)</button>
+              <button type="button" data-ttl-opt="300" class="${curTtl <= 600 ? "active" : ""}">${t("标准 5 分钟 (300s)", "Standard 5m (300s)")}</button>
+              <button type="button" data-ttl-opt="3600" class="${curTtl > 600 ? "active" : ""}">${t("扩展 1 小时 (3600s)", "Extended 1h (3600s)")}</button>
             </div>
           </div>
           <div class="hero-cta-row" style="margin-top:2px;">
-            <button type="button" id="fine-save-btn" class="btn-primary">保存微调</button>
-            <button type="button" id="fine-reset-btn">${activeCfgScope === "session" ? "恢复继承全局" : "恢复默认 (平衡)"}</button>
+            <button type="button" id="fine-save-btn" class="btn-primary">${t("保存微调", "Save")}</button>
+            <button type="button" id="fine-reset-btn">${activeCfgScope === "session" ? t("恢复继承全局", "Inherit Global") : t("恢复默认 (平衡)", "Reset (Balanced)")}</button>
           </div>
         ` : ""}
         <div id="env-cfg-status" style="font-size:10px;color:var(--nc-red);display:none;"></div>
@@ -254,123 +273,110 @@ function renderHero() {
   // Render standalone Action / Recommendation module right above trend chart
   const actionCardEl = document.getElementById("action-card");
   if (actionCardEl) {
-    const ICON_AI = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5l1.6 4.2L13.8 7.3 9.6 8.9 8 13.1 6.4 8.9 2.2 7.3l4.2-1.6z"/></svg>`;
-    const ICON_USER = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.2" r="2.7"/><path d="M3 13.5c.8-2.3 2.7-3.5 5-3.5s4.2 1.2 5 3.5"/></svg>`;
     const ICON_COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H3.7A1.2 1.2 0 0 0 2.5 3.7v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8"/></svg>`;
-    const ICON_DOC = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.2h5.2l2.4 2.4v9.2a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z"/><path d="M9.4 2.2v2.4h2.4M5.4 8h5.2M5.4 10.6h3.6"/></svg>`;
     const ICON_INSPECT = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.3"/><path d="M10.3 10.3l3.2 3.2"/></svg>`;
     const ICON_RELAY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5"/><path d="M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3"/></svg>`;
+    const ICON_EXPORT = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9 2.5v3.5h3.5M5.5 9h5M5.5 11.5h3.5"/></svg>`;
 
     let toneCls = "tone-green";
     let dotColor = "var(--nc-green)";
     let badgeCls = regimePillCls;
     let badgeText = displayRegimeLabel;
-    let summaryHtml = `热缓存生效中（省 90% 费用，热缓存命中 <span class="mono">${esc(s.warmCacheHitPct ?? 0)}%</span>），保持正常对话即可，<strong>暂不建议压缩</strong>。`;
-    let bullets = [`· 当前单轮成本约 ${fmtK(be.stayCostTokens || 0)}（强行压缩需 ${be.kStar || 1} 轮回本）`];
-    let aiMetaText = canSendLive ? "发往对话 / 随时可新开" : "复制给 AI / 随时可新开";
-    let aiButtonsHtml = `
-      <div class="action-lane-btns">
-        <button id="action-send-govern" class="btn-ai" title="让 AI 整理并保存当前阶段进度">${ICON_AI}<span class="btn-label">${esc(governLabel)}</span></button>
-        <button id="hero-relay-btn" class="btn-ai-demoted" title="当前热缓存生效中，暂不建议新开对话（仍可随时点击使用）">${ICON_RELAY}<span class="btn-label">新开对话继续</span></button>
-      </div>
-    `;
-    let userButtonsHtml = `
-      <div class="action-lane-btns">
-        <button id="hero-compact-btn" class="btn-user-demoted" title="复制带进度摘要的 /compact 指令，粘贴到对话即可压缩上下文">${ICON_COPY}<span class="btn-label">复制 /compact 压缩指令</span></button>
-        <button id="action-view-pack" class="btn-user" title="本地免费整理当前进度，可直接粘贴到新对话（0 Token）">${ICON_DOC}<span class="btn-label">查看 / 复制交接摘要</span></button>
-      </div>
-    `;
+    let summaryHtml = t(
+      `热缓存生效中（省 90% 费用，热缓存命中 <span class="mono">${esc(s.warmCacheHitPct ?? 0)}%</span>），保持正常对话即可，<strong>暂不建议压缩</strong>。`,
+      `Warm cache active (90% off, hit rate <span class="mono">${esc(s.warmCacheHitPct ?? 0)}%</span>). Keep going; <strong>compacting is not recommended</strong>.`
+    );
+    let bullets = [t(
+      `· 当前单轮成本约 ${fmtK(be.stayCostTokens || 0)}（强行压缩需 ${be.kStar || 1} 轮回本）`,
+      `· Est. stay cost ~${fmtK(be.stayCostTokens || 0)}/turn (compacting needs K*=${be.kStar || 1} turns to break even)`
+    )];
+    let relayCls = "btn-ai-demoted";
+    let relayTitle = t(
+      "当前热缓存生效中，暂不建议新开对话（仍可随时点击使用）",
+      "Warm cache active; relaying now isn't needed (still available anytime)"
+    );
+    let inspectCls = "btn-user";
+    let compactCls = "btn-user-demoted";
 
     if (effectiveColdOpportunity) {
       toneCls = "tone-accent";
       dotColor = "var(--nc-cyan)";
       badgeCls = "pill-cold-win";
-      badgeText = `${displayRegimeLabel} · 首轮立省 ~${fmtK(coldFirstSave)}`;
-      summaryHtml = `会话静置已超过缓存有效期，续聊将按全价 <span class="mono">${esc(fmtK(active))}</span> 重算。此时<strong>新开对话继续</strong>不会损失缓存。`;
+      badgeText = `${displayRegimeLabel} · ${t("首轮立省", "Turn-1 Save")} ~${fmtK(coldFirstSave)}`;
+      summaryHtml = t(
+        `会话静置已超过缓存有效期，续聊将按全价 <span class="mono">${esc(fmtK(active))}</span> 重算。此时<strong>新开对话继续</strong>不会损失缓存。`,
+        `Session idle past cache TTL; continuing will recompute full <span class="mono">${esc(fmtK(active))}</span>. <strong>Start a relay session</strong> with zero cache loss.`
+      );
       bullets = [
-        `· 已汇总 ${archCount} 条归档与最新进度，本地免费整理交接摘要`,
-        `· 也可复制 /compact 压缩指令，在当前窗口内压缩上下文`
+        t(
+          `· 已汇总 ${archCount} 条归档与最新进度，本地免费整理交接摘要`,
+          `· Merged ${archCount} archive(s) & latest state locally at 0 tokens`
+        ),
+        t(
+          `· 也可复制 /compact 压缩指令，在当前窗口内压缩上下文`,
+          `· Or copy /compact to compress in this window`
+        )
       ];
-      aiMetaText = canSendLive ? "推荐新开 / 发往对话" : "推荐新开 / 复制给 AI";
-      aiButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="hero-relay-btn" class="btn-relay-rec" title="当前推荐：缓存已过期，新开干净对话零缓存损失">${ICON_RELAY}<span class="btn-label">新开对话继续</span></button>
-          <button id="action-send-govern" class="btn-ai" title="让 AI 整理并保存当前阶段进度">${ICON_AI}<span class="btn-label">${esc(governLabel)}</span></button>
-        </div>
-      `;
-      userButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="hero-compact-btn" class="btn-user-accent" title="复制带进度摘要的 /compact 指令，粘贴到对话即可压缩上下文">${ICON_COPY}<span class="btn-label">复制 /compact 压缩指令</span></button>
-          <button id="action-view-pack" class="btn-user" title="本地免费整理当前进度，可直接粘贴到新对话（0 Token）">${ICON_DOC}<span class="btn-label">查看 / 复制交接摘要</span></button>
-        </div>
-      `;
+      relayCls = "btn-relay-rec";
+      relayTitle = t(
+        "当前推荐：缓存已过期，新开干净对话零缓存损失",
+        "Recommended: cache expired, relay to a clean session with zero cache loss"
+      );
+      compactCls = "btn-user-accent";
     } else if (reg.unackedOverEnvelope || reg.envelopeExceeded) {
       toneCls = "tone-red";
       dotColor = "var(--nc-red)";
       badgeCls = "pill-danger";
       badgeText = `${displayRegimeLabel} · ${fmtK(envTok)}`;
-      summaryHtml = `当前上下文已超过配置的 <span class="mono">${esc(fmtK(envTok))}</span> 提醒线（不强制拦截）。当前步骤收尾后建议新开对话继续或压缩。`;
+      summaryHtml = t(
+        `当前上下文已超过配置的 <span class="mono">${esc(fmtK(envTok))}</span> 提醒线（不强制拦截）。当前步骤收尾后建议新开对话继续或压缩。`,
+        `Context exceeded configured <span class="mono">${esc(fmtK(envTok))}</span> notice line (non-blocking). Relay or compact after the current step.`
+      );
       bullets = [
-        `· 累计未命中 ${fmtK(missTotal)} · 已备好交接摘要（0 Token）`,
-        `· 归档 ${archCount} 条 · 检查点 ${cpLabel}`
+        t(
+          `· 累计未命中 ${fmtK(missTotal)} · 已备好交接摘要（0 Token）`,
+          `· Total miss ${fmtK(missTotal)} · Handoff pack ready (0 tokens)`
+        ),
+        t(
+          `· 归档 ${archCount} 条 · 检查点 ${cpLabel}`,
+          `· ${archCount} archive(s) · Checkpoint ${cpLabel}`
+        )
       ];
-      aiMetaText = canSendLive ? "推荐新开 / 发往对话" : "推荐新开 / 复制给 AI";
-      aiButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="hero-relay-btn" class="btn-relay-rec" title="当前推荐：已超提醒线，新建干净对话并自动带入当前进度">${ICON_RELAY}<span class="btn-label">新开对话继续</span></button>
-          <button id="action-send-govern" class="btn-ai" title="让 AI 整理并保存当前阶段进度">${ICON_AI}<span class="btn-label">${esc(governLabel)}</span></button>
-        </div>
-      `;
-      userButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="hero-compact-btn" class="btn-user-accent" title="复制带进度摘要的 /compact 指令，粘贴到对话即可压缩上下文">${ICON_COPY}<span class="btn-label">复制 /compact 压缩指令</span></button>
-          <button id="action-view-pack" class="btn-user" title="本地免费整理当前进度，可直接粘贴到新对话（0 Token）">${ICON_DOC}<span class="btn-label">查看 / 复制交接摘要</span></button>
-        </div>
-      `;
+      relayCls = "btn-relay-rec";
+      relayTitle = t(
+        "当前推荐：已超提醒线，新建干净对话并自动带入当前进度",
+        "Recommended: over notice line, start a clean session with current progress"
+      );
+      compactCls = "btn-user-accent";
     } else if (diag && (diag.issueCount > 0 || effectiveRegimeKey === "storm")) {
       toneCls = "tone-amber";
       dotColor = "var(--nc-amber)";
       badgeCls = "pill-partial";
-      badgeText = `${displayRegimeLabel} · 可省 ~${fmtK(diag.reclaimableTokens || 0)}`;
-      summaryHtml = `热缓存仍在生效（省 90% 费用），<strong>不建议现在强行压缩</strong>；但检测到新增冗余较多，建议先沉淀归档或查看冗余明细。`;
-      const dupTop = (diag.duplicateReads || []).slice(0, 2).map((d) => `${d.basename} (×${d.count})`).join("、");
+      badgeText = `${displayRegimeLabel} · ${t("可省", "Reclaim")} ~${fmtK(diag.reclaimableTokens || 0)}`;
+      summaryHtml = t(
+        `热缓存仍在生效（省 90% 费用），<strong>不建议现在强行压缩</strong>；但检测到新增冗余较多，建议查看冗余明细。`,
+        `Warm cache still active (90% off); <strong>avoid forced compaction</strong>, but inspect detected redundancy below.`
+      );
+      const dupTop = (diag.duplicateReads || []).slice(0, 2).map((d) => `${d.basename} (×${d.count})`).join(t("、", ", "));
       bullets = [
-        dupTop ? `· 重复读取 ${diag.duplicateReads.length} 项：${dupTop}` : `· 检测到 ${diag.issueCount} 项上下文冗余`,
-        `· 新增变量上下文 +${fmtK(reg.deltaVarTokens || 0)}（步长 ${fmtK(thresholds.deltaVarTokens || 25000)}）`
+        dupTop
+          ? t(`· 重复读取 ${diag.duplicateReads.length} 项：${dupTop}`, `· ${diag.duplicateReads.length} duplicate read(s): ${dupTop}`)
+          : t(`· 检测到 ${diag.issueCount} 项上下文冗余`, `· Detected ${diag.issueCount} redundancy issue(s)`),
+        t(
+          `· 新增变量上下文 +${fmtK(reg.deltaVarTokens || 0)}（步长 ${fmtK(thresholds.deltaVarTokens || 25000)}）`,
+          `· Variable growth +${fmtK(reg.deltaVarTokens || 0)} (step ${fmtK(thresholds.deltaVarTokens || 25000)})`
+        )
       ];
-      aiMetaText = canSendLive ? "发往对话 / 随时可新开" : "复制给 AI / 随时可新开";
-      aiButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="action-send-govern" class="btn-ai-primary" title="让 AI 整理并保存当前阶段进度">${ICON_AI}<span class="btn-label">${esc(governLabel)}</span></button>
-          <button id="hero-relay-btn" class="btn-ai-demoted" title="当前热缓存生效中，暂不建议新开对话（仍可随时点击使用）">${ICON_RELAY}<span class="btn-label">新开对话继续</span></button>
-        </div>
-      `;
-      userButtonsHtml = `
-        <div class="action-lane-btns">
-          <button id="opt-banner" class="btn-user-accent" title="展开下方诊断面板查看冗余明细">${ICON_INSPECT}<span class="btn-label">查看冗余明细</span></button>
-          <button id="hero-compact-btn" class="btn-user-demoted" title="复制带进度摘要的 /compact 指令，粘贴到对话即可压缩上下文">${ICON_COPY}<span class="btn-label">复制 /compact 压缩指令</span></button>
-        </div>
-        <div class="action-lane-btns single">
-          <button id="action-view-pack" class="btn-user" title="本地免费整理当前进度，可直接粘贴到新对话（0 Token）">${ICON_DOC}<span class="btn-label">查看 / 复制交接摘要</span></button>
-        </div>
-      `;
+      inspectCls = "btn-user-accent";
     }
 
     const ctasHtml = `
       <div class="action-lanes">
-        <div class="action-lane action-lane-ai" data-actor="ai">
-          <div class="action-lane-head">
-            <span class="action-lane-role">${ICON_AI}<span>AI 执行</span></span>
-            <span class="action-lane-meta">${esc(aiMetaText)}</span>
-          </div>
-          ${aiButtonsHtml}
-        </div>
-        <div class="action-lane action-lane-user" data-actor="user">
-          <div class="action-lane-head">
-            <span class="action-lane-role">${ICON_USER}<span>用户操作</span></span>
-            <span class="action-lane-meta">仅本地复制 / 查看 · 0 Token</span>
-          </div>
-          ${userButtonsHtml}
+        <div class="action-lane-btns quad">
+          <button id="hero-relay-btn" class="${relayCls}" title="${esc(relayTitle)}">${ICON_RELAY}<span class="btn-label">${t("新开对话", "Relay")}</span></button>
+          <button id="action-view-pack" class="btn-user" title="${t("查看 / 复制零推理保底包（LSM 归档合并 · 0 Token）", "View / copy zero-inference recovery pack (LSM merged · 0 tokens)")}">${ICON_EXPORT}<span class="btn-label">${t("导出", "Export")}</span></button>
+          <button id="opt-banner" class="${inspectCls}" title="${t("展开下方诊断面板查看冗余明细", "Open Diagnose tab to inspect redundancy")}">${ICON_INSPECT}<span class="btn-label">${t("冗余明细", "Inspect")}</span></button>
+          <button id="hero-compact-btn" class="${compactCls}" title="${t("复制带进度摘要的 /compact 指令，粘贴到对话即可压缩上下文", "Copy /compact command with progress summary")}">${ICON_COPY}<span class="btn-label">/compact</span></button>
         </div>
       </div>
     `;
@@ -380,10 +386,10 @@ function renderHero() {
       <div class="section-head card-head-clickable" id="action-card-head" data-card-head="action-card">
         <span class="section-title" style="display:inline-flex;align-items:center;gap:6px;">
           <i class="dot" style="background:${dotColor};margin-right:0;"></i>
-          <span>建议操作</span>
+          <span>${t("建议操作", "Recommended Action")}</span>
           <span class="pill ${badgeCls}">${esc(badgeText)}</span>
         </span>
-        <button id="toggle-action-btn" class="chart-toggle-btn" type="button" aria-expanded="true">收起 ▴</button>
+        <button id="toggle-action-btn" class="chart-toggle-btn" type="button" aria-expanded="true">${t("收起 ▴", "Collapse ▴")}</button>
       </div>
       <div id="action-card-body" class="card-body-wrap" data-card-body="action-card">
         <div class="action-summary">${summaryHtml}</div>
@@ -413,35 +419,20 @@ function renderHero() {
       document.getElementById("req-header").scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   }
-  const actionSendGovernBtn = document.getElementById("action-send-govern");
-  if (actionSendGovernBtn) {
-    actionSendGovernBtn.addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      const labelEl = btn.querySelector(".btn-label") || btn;
-      if (canSendLive) {
-        btn.disabled = true;
-        labelEl.textContent = "派发中...";
-        try {
-          await window.sidecar.agent.sendMessage(governPrompt, state.conversationId);
-          labelEl.textContent = "已派发至会话";
-        } catch {
-          await copyTextWithFeedback(btn, governPrompt, "已改为复制Prompt");
-        } finally {
-          btn.disabled = false;
-        }
-      } else {
-        await copyTextWithFeedback(btn, governPrompt, "已复制Prompt");
-      }
-    });
-  }
   const actionViewPackBtn = document.getElementById("action-view-pack");
   if (actionViewPackBtn) {
     actionViewPackBtn.addEventListener("click", async () => {
       try {
         const pack = await fetchJson(`/api/recovery-pack?conversationId=${encodeURIComponent(state.conversationId)}`);
         openStaticTextModal({
-          title: `会话交接摘要（已合并 ${pack.archiveCount} 条归档 · 0 Token）`,
-          meta: `conversation ${state.conversationId.slice(0, 8)} · 本地免费生成`,
+          title: t(
+            `会话交接摘要（已合并 ${pack.archiveCount} 条归档 · 0 Token）`,
+            `Session Handoff Pack (${pack.archiveCount} archives merged · 0 tokens)`
+          ),
+          meta: t(
+            `conversation ${state.conversationId.slice(0, 8)} · 本地免费生成`,
+            `conversation ${state.conversationId.slice(0, 8)} · generated locally`
+          ),
           fullText: pack.markdown || ""
         });
       } catch {}
@@ -450,7 +441,7 @@ function renderHero() {
   const heroCompactBtn = document.getElementById("hero-compact-btn");
   if (heroCompactBtn) {
     heroCompactBtn.addEventListener("click", (e) => {
-      copyTextWithFeedback(e.currentTarget, compactCmd, "已复制 /compact");
+      copyTextWithFeedback(e.currentTarget, compactCmd, t("已复制 /compact", "Copied /compact"));
     });
   }
   const heroRelayBtn = document.getElementById("hero-relay-btn");
@@ -459,21 +450,21 @@ function renderHero() {
       const btn = e.currentTarget;
       const labelEl = btn.querySelector(".btn-label") || btn;
       btn.disabled = true;
-      labelEl.textContent = "拼装接力中...";
+      labelEl.textContent = t("拼装接力中...", "Relaying...");
       try {
         const res = await postJson("/api/relay", { conversationId: state.conversationId });
         if (res.ok && res.conversationId) {
-          labelEl.textContent = `已新开 ${res.conversationId.slice(0, 8)}`;
+          labelEl.textContent = t(`已新开 ${res.conversationId.slice(0, 8)}`, `Started ${res.conversationId.slice(0, 8)}`);
           if (window.sidecar?.ui?.toggleConversation) {
             await window.sidecar.ui.toggleConversation(res.conversationId);
           }
         } else if (res.markdown) {
-          await copyTextWithFeedback(btn, res.markdown, "已复制交接摘要");
+          await copyTextWithFeedback(btn, res.markdown, t("已复制交接摘要", "Copied Handoff"));
         } else {
-          labelEl.textContent = "新开对话失败";
+          labelEl.textContent = t("新开对话失败", "Relay Failed");
         }
       } catch {
-        labelEl.textContent = "新开对话失败";
+        labelEl.textContent = t("新开对话失败", "Relay Failed");
       } finally {
         btn.disabled = false;
       }
@@ -504,7 +495,7 @@ function renderHero() {
       if (statusEl) {
         statusEl.style.display = "block";
         statusEl.style.color = "var(--nc-muted)";
-        statusEl.textContent = "保存中...";
+        statusEl.textContent = t("保存中...", "Saving...");
       }
       const payload = {
         ...patch,
@@ -526,7 +517,10 @@ function renderHero() {
       if (statusEl) {
         statusEl.style.display = "block";
         statusEl.style.color = "var(--nc-red)";
-        statusEl.textContent = `保存失败 (${err?.message || "unknown"})：请刷新或重启 NOOA 侧边栏进程`;
+        statusEl.textContent = t(
+          `保存失败 (${err?.message || "unknown"})：请刷新或重启 NOOA 侧边栏进程`,
+          `Save failed (${err?.message || "unknown"}): refresh or restart NOOA sidecar`
+        );
       }
     }
   };

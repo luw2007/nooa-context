@@ -12,6 +12,7 @@ import {
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
 import { buildGlobalOverview } from "../../lib/global-stats.mjs";
+import { resolveRelayScope } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
 
@@ -35,8 +36,17 @@ function parsePositiveInt(val, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+const NO_STORE_HEADERS = Object.freeze({ "Cache-Control": "no-store" });
+
 function getHtml() {
-  return fs.readFileSync(HTML_FILE, "utf8");
+  let html = fs.readFileSync(HTML_FILE, "utf8");
+  for (const [route, meta] of Object.entries(UI_ASSETS)) {
+    try {
+      const mtime = Math.floor(fs.statSync(path.join(__dirname, meta.file)).mtimeMs);
+      html = html.replaceAll(`"${route}"`, `"${route}?v=${mtime}"`);
+    } catch {}
+  }
+  return html;
 }
 
 function getLogoSvg() {
@@ -297,35 +307,6 @@ function handleRecoveryPack(query = {}, hostConversationId = null) {
   };
 }
 
-async function fetchConversationScope(lsAddress, csrfToken, conversationId) {
-  if (!lsAddress || !csrfToken || !conversationId) return {};
-  try {
-    const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/GetConversation`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Connect-Protocol-Version": "1",
-        "x-antigravity-csrf-token": csrfToken
-      },
-      body: JSON.stringify({ conversationId }),
-      signal: AbortSignal.timeout(2000)
-    });
-    if (!res.ok) return {};
-    const data = await res.json();
-    const meta = data?.metadata || data?.conversation?.metadata || {};
-    const scope = {};
-    if (typeof meta.projectId === "string" && meta.projectId.trim()) {
-      scope.projectId = meta.projectId.trim();
-      if (typeof meta.environmentId === "string" && meta.environmentId.trim()) {
-        scope.environmentId = meta.environmentId.trim();
-      }
-    }
-    return scope;
-  } catch {
-    return {};
-  }
-}
-
 async function handleRelay(body = {}, hostConversationId = null) {
   const { conversationId, transcriptPath } = resolveTargetConversation(body || {}, hostConversationId);
   const pack = handleRecoveryPack({ conversationId }, hostConversationId);
@@ -343,11 +324,10 @@ async function handleRelay(body = {}, hostConversationId = null) {
     tags: ["nooa-context-relay"],
     prompt: [{ text: pack.markdown }]
   };
-  const scope = await fetchConversationScope(lsAddress, csrfToken, conversationId);
-  const projectId = scope.projectId || process.env.ANTIGRAVITY_PROJECT_ID || "";
-  if (projectId) {
-    reqBody.projectId = projectId;
-    if (scope.projectId && scope.environmentId) {
+  const scope = await resolveRelayScope(lsAddress, csrfToken, conversationId);
+  if (scope.projectId) {
+    reqBody.projectId = scope.projectId;
+    if (scope.environmentId) {
       reqBody.environmentId = scope.environmentId;
     }
   }
@@ -457,15 +437,21 @@ const isSidecarEnv = Boolean(
 
 if (isSidecarEnv) {
   const app = new SidecarApp();
-  app.page("/", () => getHtml());
-  app.page("/global", () => getHtml());
+  app.page("/", () =>
+    SidecarResponse ? new SidecarResponse(getHtml(), { contentType: "text/html; charset=utf-8", headers: NO_STORE_HEADERS }) : getHtml()
+  );
+  app.page("/global", () =>
+    SidecarResponse ? new SidecarResponse(getHtml(), { contentType: "text/html; charset=utf-8", headers: NO_STORE_HEADERS }) : getHtml()
+  );
   app.page("/logo.svg", () =>
     SidecarResponse ? new SidecarResponse(getLogoSvg(), { contentType: "image/svg+xml; charset=utf-8" }) : getLogoSvg()
   );
   for (const [route, meta] of Object.entries(UI_ASSETS)) {
     app.page(route, () => {
       const body = fs.readFileSync(path.join(__dirname, meta.file), "utf8");
-      return SidecarResponse ? new SidecarResponse(body, { contentType: meta.contentType }) : body;
+      return SidecarResponse
+        ? new SidecarResponse(body, { contentType: meta.contentType, headers: NO_STORE_HEADERS })
+        : body;
     });
   }
   app.api("/api/conversations", () => handleConversations(app.config?.conversationId), "GET");
@@ -499,7 +485,7 @@ if (isSidecarEnv) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || "/", `http://127.0.0.1:${port}`);
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/global")) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...NO_STORE_HEADERS });
       res.end(getHtml());
       return;
     }
@@ -510,7 +496,7 @@ if (isSidecarEnv) {
     }
     const uiAsset = UI_ASSETS[url.pathname];
     if (req.method === "GET" && uiAsset) {
-      res.writeHead(200, { "Content-Type": uiAsset.contentType });
+      res.writeHead(200, { "Content-Type": uiAsset.contentType, ...NO_STORE_HEADERS });
       res.end(fs.readFileSync(path.join(__dirname, uiAsset.file), "utf8"));
       return;
     }

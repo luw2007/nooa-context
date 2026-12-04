@@ -26,6 +26,7 @@ const state = {
   globalTab: "sessions",
   themePref: "auto",
   effectiveTheme: "dark",
+  lang: "zh",
   cfgScope: null,
   focusedCard: { session: "req-card", global: "global-detail-card" },
   collapsedCards: {}
@@ -53,14 +54,157 @@ function detectAppTheme() {
     : "dark";
 }
 
+function t(zh, en) {
+  return state.lang === "en" ? en : zh;
+}
+
+function segLabel(seg) {
+  if (!seg) return "";
+  return state.lang === "en" ? (seg.labelEn || seg.labelZh || seg.key || "") : (seg.labelZh || seg.labelEn || seg.key || "");
+}
+
+function localizeAlertReason(reason) {
+  const s = String(reason || "");
+  if (state.lang !== "en") return s;
+  let m = s.match(/^缓存断档\s*\((.+)\)$/);
+  if (m) return `Cache break (${m[1]})`;
+  m = s.match(/^缓存命中率低\s*\((.+)\)$/);
+  if (m) return `Low cache hit (${m[1]})`;
+  if (s === "已超软提醒线") return "Over notice line";
+  m = s.match(/^履约未确认\s*\((\d+)次\)$/);
+  if (m) return `Unacked signal (${m[1]}x)`;
+  return s;
+}
+
+function langIconSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h6M5 2v1.5M6.8 3.5c-.4 2.3-1.8 4.2-4.3 5.3M3.3 5.8c.8 1.2 2 2.2 3.5 3"/><path d="M8.5 14l2.7-6.5L14 14M9.4 11.8h3.7"/></svg>`;
+}
+
+function refreshIconSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v3h-3"/></svg>`;
+}
+
 function themeIconSvg(pref) {
   if (pref === "light") {
-    return `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>`;
+    return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>`;
   }
   if (pref === "dark") {
-    return `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.7 5.7 0 1 0 7 7z"/></svg>`;
+    return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.7 5.7 0 1 0 7 7z"/></svg>`;
   }
-  return `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>`;
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>`;
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = state.lang === "en" ? "en" : "zh-CN";
+  const setText = (id, zh, en) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = t(zh, en);
+  };
+  const setTitle = (id, zh, en) => {
+    const el = document.getElementById(id);
+    if (el) el.title = t(zh, en);
+  };
+
+  setText("mode-session-btn", "当前会话", "Session");
+  setText("mode-global-btn", "全局视图", "Global");
+
+  const langBtn = document.getElementById("lang-toggle-btn");
+  if (langBtn) {
+    langBtn.innerHTML = langIconSvg();
+    langBtn.title = t("语言：中文 · 点击切换为 English", "Language: English · Click to switch to 中文");
+    langBtn.setAttribute("aria-label", langBtn.title);
+  }
+  const refreshBtn = document.getElementById("refresh-btn");
+  if (refreshBtn) {
+    refreshBtn.innerHTML = refreshIconSvg();
+    refreshBtn.title = t("刷新", "Refresh");
+    refreshBtn.setAttribute("aria-label", refreshBtn.title);
+  }
+
+  setText("back-current-btn", "回当前", "Current");
+  setText("open-ide-conv-btn", "主窗打开", "Open");
+  setTitle("open-ide-conv-btn", "在 IDE 主窗口打开当前选中的历史会话", "Open selected conversation in IDE");
+  const searchInput = document.getElementById("conv-search-input");
+  if (searchInput) searchInput.placeholder = t("搜索会话标题或 ID...", "Search title or ID...");
+  setText("conv-follow-btn", "跟随活跃", "Follow");
+  setTitle(
+    "conv-follow-btn",
+    "默认关闭：锁定当前会话不自动替换；开启后自动跟随最新活跃主对话",
+    "Off by default: stay pinned to current session; when on, auto-follow latest active conversation"
+  );
+  setText("conv-subagent-btn", "含子代理", "Subagents");
+  setTitle("conv-subagent-btn", "显示或隐藏子代理对话", "Show or hide subagent conversations");
+
+  setText("chart-card-title", "上下文与缓存趋势", "Context & Cache Trend");
+  const sessionLegend = document.getElementById("session-chart-legend");
+  if (sessionLegend) {
+    sessionLegend.innerHTML = `
+      <span><i class="dot" style="background:var(--nc-green)"></i>${t("热缓存", "Cached")}</span>
+      <span><i class="dot" style="background:var(--nc-amber)"></i>${t("未命中", "Miss")}</span>
+      <span><i class="dot" style="background:var(--nc-cyan)"></i>${t("命中率", "Hit %")}</span>
+      <span><i class="dot" style="background:var(--nc-red)"></i>${t("中断", "Break")}</span>
+      <span><i class="dot" style="background:var(--nc-purple)"></i>${t("压缩", "Compact")}</span>
+    `;
+  }
+  setText("prev-turn-btn", "上一轮", "Prev");
+  setText("next-turn-btn", "下一轮", "Next");
+
+  setText("tab-compose-btn", "构成", "Mix");
+  if (!state.request?.found) {
+    setText("req-card-title", "单轮明细拆解", "Turn Breakdown");
+    setText("tab-diagnose-btn", "诊断", "Diagnose");
+    setText("tab-delta-btn", "本轮新增", "Delta");
+    setText("tab-top-btn", "大体积", "Top");
+    setText("tab-nooa-btn", "记忆库", "Memory");
+  }
+
+  setText("global-chart-title", "跨会话峰值与命中趋势", "Cross-Session Peak & Hit Trend");
+  setText("global-chart-hint", "点击柱条切入会话", "Click bar to inspect");
+  const globalLegend = document.getElementById("global-chart-legend");
+  if (globalLegend) {
+    globalLegend.innerHTML = `
+      <span><i class="dot" style="background:var(--nc-cyan)"></i>${t("增量归档", "Archived")}</span>
+      <span><i class="dot" style="background:var(--nc-amber)"></i>${t("超提醒线", "Over Notice")}</span>
+      <span><i class="dot" style="background:var(--nc-green)"></i>${t("稳态命中", "Warm Hit")}</span>
+    `;
+  }
+  setText("global-detail-title", "会话与方案明细", "Sessions & Details");
+  setText("global-detail-pin", "常驻", "Pinned");
+  setTitle("global-detail-pin", "全局视图核心列表常驻展开，不可收起", "Pinned open in Global view");
+  setText("gtab-compare-btn", "原理对比", "Compare");
+  if (!state.globalData) {
+    setText("gtab-sessions-btn", "会话列表", "Sessions");
+    setText("gtab-archives-btn", "归档", "Archives");
+    setText("gtab-checkpoints-btn", "检查点", "Checkpoints");
+  }
+
+  setText("modal-copy-btn", "复制", "Copy");
+  setText("modal-close-btn", "关闭", "Close");
+}
+
+function applyLang(lang = state.lang, persist = false) {
+  state.lang = lang === "en" ? "en" : "zh";
+  if (persist) {
+    try { localStorage.setItem("nooa-lang", state.lang); } catch {}
+  }
+  applyStaticI18n();
+  applyTheme(state.themePref, false);
+  updatePickerHeader();
+  updateTtlPill();
+  if (state.convPickerOpen) renderConvDropdown();
+  if (state.session) {
+    renderHero();
+    renderChart();
+    renderRequestPanel();
+  }
+  if (state.globalData) {
+    renderGlobalView();
+  }
+  syncAllCardStates();
+}
+
+function toggleLang() {
+  applyLang(state.lang === "en" ? "zh" : "en", true);
 }
 
 function applyTheme(pref = state.themePref, persist = false) {
@@ -74,12 +218,17 @@ function applyTheme(pref = state.themePref, persist = false) {
   }
   const btn = document.getElementById("theme-toggle-btn");
   if (btn) {
-    const label = normalized === "auto" ? "跟随" : normalized === "light" ? "浅色" : "深色";
-    const appMode = detectAppTheme() === "light" ? "浅色" : "深色";
-    btn.innerHTML = `${themeIconSvg(normalized)}<span>${label}</span>`;
+    const label = normalized === "auto"
+      ? t("跟随", "Auto")
+      : normalized === "light"
+        ? t("浅色", "Light")
+        : t("深色", "Dark");
+    const appMode = detectAppTheme() === "light" ? t("浅色", "Light") : t("深色", "Dark");
+    btn.innerHTML = themeIconSvg(normalized);
     btn.title = normalized === "auto"
-      ? `主题：跟随应用 (${appMode}) · 点击切换`
-      : `主题：已固定为${label} · 点击切换`;
+      ? t(`主题：跟随应用 (${appMode}) · 点击切换`, `Theme: Auto (${appMode}) · Click to switch`)
+      : t(`主题：已固定为${label} · 点击切换`, `Theme: ${label} · Click to switch`);
+    btn.setAttribute("aria-label", btn.title);
   }
   if (prevEffective !== state.effectiveTheme) {
     if (state.session) renderChart();
@@ -125,7 +274,7 @@ function chartPalette() {
   };
 }
 
-async function copyTextWithFeedback(btn, text, okLabel = "已复制") {
+async function copyTextWithFeedback(btn, text, okLabel = t("已复制", "Copied")) {
   if (!text) return;
   let copied = false;
   try {
@@ -148,9 +297,8 @@ async function copyTextWithFeedback(btn, text, okLabel = "已复制") {
   }
   if (btn) {
     const labelEl = btn.querySelector(".btn-label") || btn;
-    const orig = btn.getAttribute("data-orig") || labelEl.textContent;
-    btn.setAttribute("data-orig", orig);
-    labelEl.textContent = copied ? okLabel : "复制失败";
+    const orig = labelEl.textContent;
+    labelEl.textContent = copied ? okLabel : t("复制失败", "Copy failed");
     setTimeout(() => {
       labelEl.textContent = orig;
     }, 1600);
@@ -158,8 +306,13 @@ async function copyTextWithFeedback(btn, text, okLabel = "已复制") {
 }
 
 function buildCompactCommand(sessionData, diag) {
-  const archTagsStr = (sessionData?.nooa?.archives || []).map((a) => a.tag).slice(0, 4).join(", ") || "无";
+  const archTagsStr = (sessionData?.nooa?.archives || []).map((a) => a.tag).slice(0, 4).join(", ") || t("无", "none");
   const dupNames = (diag?.duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
+  if (state.lang === "en") {
+    return dupNames
+      ? `/compact Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
+      : `/compact Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
+  }
   return dupNames
     ? `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
     : `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
@@ -235,11 +388,11 @@ function updateTtlPill() {
     pill.textContent = `TTL ${mm}:${ss}`;
   } else if (!nowCold) {
     pill.className = "pill pill-partial";
-    pill.textContent = `TTL ${mm}:${ss} 预警`;
+    pill.textContent = t(`TTL ${mm}:${ss} 预警`, `TTL ${mm}:${ss} Warn`);
   } else {
     const mins = Math.floor(idleSec / 60);
     pill.className = "pill pill-cold-win";
-    pill.textContent = `TTL 已冷 (${mins}m)`;
+    pill.textContent = t(`TTL 已冷 (${mins}m)`, `TTL Cold (${mins}m)`);
   }
   // Pre-emptive UI flip the moment cache crosses TTL while idle
   if (state.wasColdByTimer !== nowCold && state.session?.found) {
@@ -267,19 +420,19 @@ function updatePickerHeader() {
     state.session && state.session.conversationId === state.conversationId
       ? state.session.alert
       : current?.alert;
-  const alertReasons = Array.isArray(liveAlert?.reasons) ? liveAlert.reasons : [];
+  const alertReasons = Array.isArray(liveAlert?.reasons) ? liveAlert.reasons.map(localizeAlertReason) : [];
   const alertPrefix = alertReasons.length > 0 ? "❗ " : "";
-  const alertTitleLine = alertReasons.length > 0 ? `\n提醒: ${alertReasons.join(" · ")}` : "";
+  const alertTitleLine = alertReasons.length > 0 ? `\n${t("提醒", "Alert")}: ${alertReasons.join(" · ")}` : "";
 
   if (current) {
-    const prefix = viewingOther ? "[查看其他] " : (current.isSubagent ? "[Subagent] " : "");
+    const prefix = viewingOther ? t("[查看其他] ", "[Other] ") : (current.isSubagent ? "[Subagent] " : "");
     labelEl.textContent = `${alertPrefix}${prefix}${current.title}`;
     labelEl.title = `${current.title}\n${current.conversationId}${alertTitleLine}`;
   } else if (state.conversationId) {
-    labelEl.textContent = `${alertPrefix}${viewingOther ? "[查看其他] " : "当前对话 "} (${state.conversationId.slice(0, 8)})`;
+    labelEl.textContent = `${alertPrefix}${viewingOther ? t("[查看其他] ", "[Other] ") : t("当前对话 ", "Current ")} (${state.conversationId.slice(0, 8)})`;
     labelEl.title = `${state.conversationId}${alertTitleLine}`;
   } else {
-    labelEl.textContent = "暂无本地对话";
+    labelEl.textContent = t("暂无本地对话", "No local conversations");
     labelEl.title = "";
   }
 
@@ -289,8 +442,8 @@ function updatePickerHeader() {
     if (viewingOther) {
       const anchorMeta = state.conversations.find((c) => c.conversationId === anchorCid);
       backBtn.title = anchorMeta
-        ? `一键切回当前活跃会话：${anchorMeta.title}`
-        : `一键切回当前活跃会话 (${anchorCid.slice(0, 8)})`;
+        ? t(`一键切回当前活跃会话：${anchorMeta.title}`, `Return to active session: ${anchorMeta.title}`)
+        : t(`一键切回当前活跃会话 (${anchorCid.slice(0, 8)})`, `Return to active session (${anchorCid.slice(0, 8)})`);
     }
   }
   if (ideBtn && window.sidecar && window.sidecar.ui && window.sidecar.ui.toggleConversation) {
@@ -327,7 +480,7 @@ function renderConvDropdown() {
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty">无匹配会话（可尝试勾选“含子代理”）</div>`;
+    listEl.innerHTML = `<div class="empty">${t("无匹配会话（可尝试勾选“含子代理”）", 'No matching sessions (try enabling "Subagents")')}</div>`;
     return;
   }
 
@@ -335,21 +488,21 @@ function renderConvDropdown() {
     const isSelected = c.conversationId === state.conversationId;
     const isHostCurrent = Boolean(anchorCid && c.conversationId === anchorCid);
     const when = c.updatedAt ? c.updatedAt.slice(5, 16).replace("T", " ") : "";
-    const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : "新会话";
+    const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : t("新会话", "New");
     const kindTag = c.isSubagent ? "Subagent" : c.product;
-    const curBadge = isHostCurrent ? `<span class="conv-cur-badge">当前会话</span>` : "";
-    const reasons = Array.isArray(c.alert?.reasons) ? c.alert.reasons : [];
+    const curBadge = isHostCurrent ? `<span class="conv-cur-badge">${t("当前会话", "Current")}</span>` : "";
+    const reasons = Array.isArray(c.alert?.reasons) ? c.alert.reasons.map(localizeAlertReason) : [];
     const alertBadge = reasons.length > 0
       ? `<span class="conv-alert-badge" title="${esc(reasons.join(" · "))}">❗</span>`
       : "";
-    const policyBadge = c.hasSessionOverride ? `<span class="scope-pill">独立策略</span>` : "";
+    const policyBadge = c.hasSessionOverride ? `<span class="scope-pill">${t("独立策略", "Custom")}</span>` : "";
     const alertMeta = reasons.length > 0
       ? `<span class="conv-alert-reason">${esc(reasons.join(" · "))}</span>`
       : "";
     const missTok = Number(c.totalMissTokens) || 0;
     const missColor = missTok >= 500000 ? "var(--nc-red)" : (missTok >= 200000 ? "var(--nc-amber)" : "var(--nc-muted)");
     const missTag = missTok > 0
-      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="本会话累计未命中 Token 总量 sum(token miss)">Miss ${esc(fmtK(missTok))}</span>`
+      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中 Token 总量 sum(token miss)", "Total uncached tokens across session sum(token miss)")}">Miss ${esc(fmtK(missTok))}</span>`
       : "";
     return `
       <button type="button" class="conv-opt ${isSelected ? "active" : ""}" data-cid="${esc(c.conversationId)}">

@@ -454,6 +454,18 @@
 .action-lane-btns.single {
   grid-template-columns: 1fr;
 }
+.action-lane-btns.triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.action-lane-btns.quad {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.action-lane-btns.quad button {
+  padding: 5px 4px;
+  gap: 3px;
+  font-size: 10px;
+}
 .action-lane-btns button {
   display: inline-flex;
   align-items: center;

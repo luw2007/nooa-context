@@ -3,7 +3,7 @@ function renderChart() {
   const turns = state.session?.turns || [];
   const thresholds = state.session?.thresholds || { envelopeTokens: 350000, ttftCliff: 150000 };
   if (turns.length === 0) {
-    wrap.innerHTML = `<div class="empty">当前会话暂无模型请求记录</div>`;
+    wrap.innerHTML = `<div class="empty">${t("当前会话暂无模型请求记录", "No model requests in this session yet")}</div>`;
     return;
   }
 
@@ -81,16 +81,18 @@ function buildDotMatrixHtml(segments) {
   const cells = [];
   for (const seg of segments) {
     const count = Math.max(0, Math.round(seg.sharePct));
+    const lbl = segLabel(seg);
     for (let i = 0; i < count && cells.length < 100; i++) {
       cells.push(
-        `<div class="dm-cell" data-category="${esc(seg.key)}" data-title="${esc(seg.labelZh)}" data-tokens="${seg.tokens}" data-pct="${seg.sharePct}" data-count="${seg.itemCount}" data-color="${seg.color}" style="background:${seg.color}"></div>`
+        `<div class="dm-cell" data-category="${esc(seg.key)}" data-title="${esc(lbl)}" data-tokens="${seg.tokens}" data-pct="${seg.sharePct}" data-count="${seg.itemCount}" data-color="${seg.color}" style="background:${seg.color}"></div>`
       );
     }
   }
-  const fallback = segments[0] || { key: "system_prefix", labelZh: "静态前缀", tokens: 0, sharePct: 0, itemCount: 0, color: "#64748b" };
+  const fallback = segments[0] || { key: "system_prefix", labelZh: "静态前缀", labelEn: "Static Prefix", tokens: 0, sharePct: 0, itemCount: 0, color: "#64748b" };
+  const fallbackLbl = segLabel(fallback);
   while (cells.length < 100) {
     cells.push(
-      `<div class="dm-cell" data-category="${esc(fallback.key)}" data-title="${esc(fallback.labelZh)}" data-tokens="${fallback.tokens}" data-pct="${fallback.sharePct}" data-count="${fallback.itemCount}" data-color="${fallback.color}" style="background:${fallback.color}"></div>`
+      `<div class="dm-cell" data-category="${esc(fallback.key)}" data-title="${esc(fallbackLbl)}" data-tokens="${fallback.tokens}" data-pct="${fallback.sharePct}" data-count="${fallback.itemCount}" data-color="${fallback.color}" style="background:${fallback.color}"></div>`
     );
   }
   return `
@@ -126,9 +128,9 @@ function syncAllCardStates() {
     if (bodyEl) bodyEl.classList.toggle("hidden", collapsed);
     if (btnEl) {
       btnEl.className = "chart-toggle-btn";
-      btnEl.textContent = collapsed ? "展开 ▾" : "收起 ▴";
+      btnEl.textContent = collapsed ? t("展开 ▾", "Expand ▾") : t("收起 ▴", "Collapse ▴");
       btnEl.setAttribute("aria-expanded", String(!collapsed));
-      btnEl.title = collapsed ? "点击标题展开" : "点击标题收起";
+      btnEl.title = collapsed ? t("点击标题展开", "Click header to expand") : t("点击标题收起", "Click header to collapse");
     }
   }
 
@@ -137,8 +139,8 @@ function syncAllCardStates() {
     const total = state.session?.turns?.length || 0;
     const chartCollapsed = Boolean(state.collapsedCards["chart-card"]);
     chartHint.textContent = chartCollapsed
-      ? (state.selectedTurn ? `Turn ${state.selectedTurn}/${total}` : "已收起")
-      : "点击节点下钻";
+      ? (state.selectedTurn ? `Turn ${state.selectedTurn}/${total}` : t("已收起", "Collapsed"))
+      : t("点击节点下钻", "Click node to inspect");
   }
 }
 

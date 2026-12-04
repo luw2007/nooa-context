@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { buildSessionTelemetry } from "./lib/breakdown.mjs";
 import { loadNooaConfig } from "./lib/config.mjs";
+import { extractConversationIdFromPath, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveTranscriptPath } from "./lib/transcript.mjs";
 
@@ -16,6 +17,12 @@ let currentSessionId =
 function resolveCid(args = {}) {
   if (typeof args.conversation_id === "string" && args.conversation_id.trim()) {
     return args.conversation_id.trim();
+  }
+  const fromPath =
+    extractConversationIdFromPath(args.artifact_dir) ||
+    extractConversationIdFromPath(args.transcript_path);
+  if (fromPath) {
+    return fromPath;
   }
   return (
     process.env.ANTIGRAVITY_CONVERSATION_ID ||
@@ -159,7 +166,7 @@ const TOOL_DEFINITIONS = [
         },
         conversation_id: {
           type: "string",
-          description: "Optional conversation ID override."
+          description: "Active conversation ID (recommended so checkpoints, merged archives, and relay projectId bind to the exact session)."
         }
       },
       required: ["goal", "verified_invariants", "next_action"]
@@ -335,35 +342,6 @@ function renderCheckpointMarkdown(cid, payload, mergedArchives = []) {
   return lines.join("\n");
 }
 
-async function fetchConversationScope(lsAddress, csrfToken, conversationId) {
-  if (!lsAddress || !csrfToken || !conversationId) return {};
-  try {
-    const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/GetConversation`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Connect-Protocol-Version": "1",
-        "x-antigravity-csrf-token": csrfToken
-      },
-      body: JSON.stringify({ conversationId }),
-      signal: AbortSignal.timeout(2000)
-    });
-    if (!res.ok) return {};
-    const data = await res.json();
-    const meta = data?.metadata || data?.conversation?.metadata || {};
-    const scope = {};
-    if (typeof meta.projectId === "string" && meta.projectId.trim()) {
-      scope.projectId = meta.projectId.trim();
-      if (typeof meta.environmentId === "string" && meta.environmentId.trim()) {
-        scope.environmentId = meta.environmentId.trim();
-      }
-    }
-    return scope;
-  } catch {
-    return {};
-  }
-}
-
 async function tryRelayConversation(markdown, sourceConversationId = null) {
   const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN;
@@ -379,11 +357,10 @@ async function tryRelayConversation(markdown, sourceConversationId = null) {
     tags: ["nooa-context-relay"],
     prompt: [{ text: markdown }]
   };
-  const scope = await fetchConversationScope(lsAddress, csrfToken, sourceConversationId);
-  const projectId = scope.projectId || process.env.ANTIGRAVITY_PROJECT_ID || "";
-  if (projectId) {
-    body.projectId = projectId;
-    if (scope.projectId && scope.environmentId) {
+  const scope = await resolveRelayScope(lsAddress, csrfToken, sourceConversationId);
+  if (scope.projectId) {
+    body.projectId = scope.projectId;
+    if (scope.environmentId) {
       body.environmentId = scope.environmentId;
     }
   }

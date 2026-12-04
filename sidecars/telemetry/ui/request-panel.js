@@ -9,40 +9,40 @@ function renderRequestPanel(restoreSearchFocus = false) {
 
   if (!req || !req.found || !req.turn) {
     stepper.textContent = "Turn - / -";
-    if (reqTitleEl) reqTitleEl.textContent = "单次请求内部拆解";
+    if (reqTitleEl) reqTitleEl.textContent = t("单次请求内部拆解", "Turn Breakdown");
     if (reqHintEl) reqHintEl.textContent = "";
     header.innerHTML = "";
-    body.innerHTML = `<div class="empty">点击上方折线节点查看详情</div>`;
+    body.innerHTML = `<div class="empty">${t("点击上方折线节点查看详情", "Click a chart node above to inspect")}</div>`;
     syncAllCardStates();
     return;
   }
 
-  const t = req.turn;
-  stepper.textContent = `Turn #${t.turnIndex} / ${req.totalTurns}`;
-  const deltaStr = t.deltaTokens >= 0 ? `+${fmtK(t.deltaTokens)}` : `-${fmtK(Math.abs(t.deltaTokens))}`;
+  const turn = req.turn;
+  stepper.textContent = `Turn #${turn.turnIndex} / ${req.totalTurns}`;
+  const deltaStr = turn.deltaTokens >= 0 ? `+${fmtK(turn.deltaTokens)}` : `-${fmtK(Math.abs(turn.deltaTokens))}`;
 
-  if (reqTitleEl) reqTitleEl.textContent = `Turn #${t.turnIndex} · Step ${t.stepIndex}`;
-  if (reqHintEl) reqHintEl.textContent = `${fmtK(t.activeTokens)} · ${t.hitPct}%`;
+  if (reqTitleEl) reqTitleEl.textContent = `Turn #${turn.turnIndex} · Step ${turn.stepIndex}`;
+  if (reqHintEl) reqHintEl.textContent = `${fmtK(turn.activeTokens)} · ${turn.hitPct}%`;
 
   header.innerHTML = `
     <div class="hero-sub" style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
       <span>
-        Active <span class="mono">${esc(fmtK(t.activeTokens))}</span> ·
-        Hit <span class="mono" style="color:var(--nc-green)">${esc(t.hitPct)}%</span> ·
+        Active <span class="mono">${esc(fmtK(turn.activeTokens))}</span> ·
+        Hit <span class="mono" style="color:var(--nc-green)">${esc(turn.hitPct)}%</span> ·
         Δ <span class="mono">${esc(deltaStr)}</span> ·
-        Out <span class="mono">${esc(fmtK(t.outputTokens))}</span>
+        Out <span class="mono">${esc(fmtK(turn.outputTokens))}</span>
       </span>
-      <span class="mono" style="font-size:10px;color:var(--nc-muted)">${esc(t.model || "unknown")}</span>
+      <span class="mono" style="font-size:10px;color:var(--nc-muted)">${esc(turn.model || "unknown")}</span>
     </div>
   `;
 
   const nooaArchives = state.session?.nooa?.archives || [];
   const diag = req.diagnostics || { healthStatus: "healthy", reclaimableTokens: 0, issueCount: 0, duplicateReads: [], oversizedSteps: [], subagentOffloads: 0 };
   const totalStepsInReq = req.segments.reduce((acc, s) => acc + (s.key === "system_prefix" ? 0 : s.itemCount), 0);
-  document.getElementById("tab-diagnose-btn").textContent = `诊断(${diag.issueCount})`;
-  document.getElementById("tab-delta-btn").textContent = `本轮新增(${req.deltaItems.length})`;
-  document.getElementById("tab-top-btn").textContent = `大体积(${totalStepsInReq})`;
-  document.getElementById("tab-nooa-btn").textContent = `记忆库(${nooaArchives.length})`;
+  document.getElementById("tab-diagnose-btn").textContent = `${t("诊断", "Diagnose")}(${diag.issueCount})`;
+  document.getElementById("tab-delta-btn").textContent = `${t("本轮新增", "Delta")}(${req.deltaItems.length})`;
+  document.getElementById("tab-top-btn").textContent = `${t("大体积", "Top")}(${totalStepsInReq})`;
+  document.getElementById("tab-nooa-btn").textContent = `${t("记忆库", "Memory")}(${nooaArchives.length})`;
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
@@ -53,11 +53,11 @@ function renderRequestPanel(restoreSearchFocus = false) {
       const d = state.drillPageData;
       body.innerHTML = `
         <div class="drill-bar">
-          <button id="drill-back-btn">← 返回</button>
+          <button id="drill-back-btn">${t("← 返回", "← Back")}</button>
           <span class="drill-title" title="${esc(state.drillFilter.title)}">${esc(state.drillFilter.title)} (${esc(fmtK(d.totalTokensInFilter))})</span>
-          <button id="drill-sort-btn">${state.drillFilter.sort === "step" ? "按时间" : "按占用"}</button>
+          <button id="drill-sort-btn">${state.drillFilter.sort === "step" ? t("按时间", "By Time") : t("按占用", "By Size")}</button>
         </div>
-        ${renderSearchBarHtml(state.drillFilter.searchQuery, "筛选文件路径、工具名或原文关键词...")}
+        ${renderSearchBarHtml(state.drillFilter.searchQuery, t("筛选文件路径、工具名或原文关键词...", "Filter path, tool name, or content..."))}
         ${renderStepListHtml(d.items)}
         ${renderPagerHtml(d.page, d.totalPages, d.totalItems)}
       `;
@@ -98,16 +98,20 @@ function renderRequestPanel(restoreSearchFocus = false) {
       return;
     }
 
-    const segBar = req.segments.map((s) =>
-      `<div data-category="${esc(s.key)}" data-title="${esc(s.labelZh)}" style="width:${s.sharePct}%;background:${s.color};cursor:pointer" title="点击查看 ${esc(s.labelZh)}: ${s.tokens.toLocaleString()} (${s.sharePct}%)"></div>`
-    ).join("");
+    const segBar = req.segments.map((s) => {
+      const lbl = segLabel(s);
+      return `<div data-category="${esc(s.key)}" data-title="${esc(lbl)}" style="width:${s.sharePct}%;background:${s.color};cursor:pointer" title="${t("点击查看", "Click to inspect")} ${esc(lbl)}: ${s.tokens.toLocaleString()} (${s.sharePct}%)"></div>`;
+    }).join("");
     const dotMatrix = buildDotMatrixHtml(req.segments);
-    const catRows = req.segments.map((s) => `
-      <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(s.labelZh)}">
-        <span><i class="dot" style="background:${s.color}"></i> ${esc(s.labelZh)}</span>
-        <span class="mono">${esc(fmtK(s.tokens))} (${esc(s.sharePct)}%) · ${esc(s.itemCount)}项 ›</span>
+    const catRows = req.segments.map((s) => {
+      const lbl = segLabel(s);
+      return `
+      <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}">
+        <span><i class="dot" style="background:${s.color}"></i> ${esc(lbl)}</span>
+        <span class="mono">${esc(fmtK(s.tokens))} (${esc(s.sharePct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
       </div>
-    `).join("");
+    `;
+    }).join("");
 
     const maxTool = req.toolBreakdown[0]?.tokens || 1;
     const toolRows = req.toolBreakdown.length > 0
@@ -117,19 +121,19 @@ function renderRequestPanel(restoreSearchFocus = false) {
             <div class="tool-item" data-tool="${esc(tb.toolName)}">
               <div class="tool-top">
                 <span class="tool-name" title="${esc(tb.toolName)}">${esc(tb.toolName)}</span>
-                <span class="mono">${esc(fmtK(tb.tokens))} (${esc(tb.shareOfRequestPct)}%) · ${esc(tb.callCount)}次 ›</span>
+                <span class="mono">${esc(fmtK(tb.tokens))} (${esc(tb.shareOfRequestPct)}%) · ${esc(tb.callCount)}${t("次", "x")} ›</span>
               </div>
               <div class="tool-track"><div class="tool-fill" style="width:${w}%"></div></div>
             </div>
           `;
         }).join("")
-      : `<div class="empty">本轮之前无工具输出</div>`;
+      : `<div class="empty">${t("本轮之前无工具输出", "No tool outputs before this turn")}</div>`;
 
     body.innerHTML = `
       <div class="stacked-bar">${segBar}</div>
       ${dotMatrix}
       <div class="cat-list">${catRows}</div>
-      <div class="micro-k" style="margin-bottom:5px;">按工具名归因占用（点击查看对应输出）</div>
+      <div class="micro-k" style="margin-bottom:5px;">${t("按工具名归因占用（点击查看对应输出）", "Token Usage by Tool (click to inspect)")}</div>
       ${toolRows}
     `;
 
@@ -158,8 +162,8 @@ function renderRequestPanel(restoreSearchFocus = false) {
       const seg = segMap.get(catKey);
       if (seg && dmTooltip && dmWrap && anchorEl) {
         dmTooltip.innerHTML = `
-          <div class="dm-tooltip-head"><i class="dot" style="background:${seg.color}"></i><span>${esc(seg.labelZh)}</span></div>
-          <div class="dm-tooltip-sub">${esc(fmtK(seg.tokens))} (${esc(seg.sharePct)}%) · ${esc(seg.itemCount)}项 · 点击下钻</div>
+          <div class="dm-tooltip-head"><i class="dot" style="background:${seg.color}"></i><span>${esc(segLabel(seg))}</span></div>
+          <div class="dm-tooltip-sub">${esc(fmtK(seg.tokens))} (${esc(seg.sharePct)}%) · ${esc(seg.itemCount)}${t("项 · 点击下钻", " items · click to inspect")}</div>
         `;
         dmTooltip.classList.remove("hidden");
         const wrapRect = dmWrap.getBoundingClientRect();
@@ -214,7 +218,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
         state.drillFilter = {
           category: "tool_outputs",
           toolName,
-          title: `工具: ${toolName}`,
+          title: `${t("工具", "Tool")}: ${toolName}`,
           searchQuery: "",
           sort: "tokens",
           page: 1
@@ -226,46 +230,46 @@ function renderRequestPanel(restoreSearchFocus = false) {
     const brk = state.session?.summary?.breakBreakdown || { modelSwitch: 0, ttlExpired: 0, prefixInvalidated: 0 };
     const reg = state.session?.summary?.regime || { key: "cruise", labelZh: "热缓存巡航" };
     const diagStatusMap = {
-      cruise: "热缓存巡航",
-      storm: "增长较快",
-      cold: "冷窗可接力",
-      envelope_notice: "已超提醒线"
+      cruise: t("热缓存巡航", "Warm Cruise"),
+      storm: t("增长较快", "Fast Growth"),
+      cold: t("冷窗可接力", "Cold Relay Ready"),
+      envelope_notice: t("已超提醒线", "Over Notice")
     };
-    const displayStatusLabel = diagStatusMap[reg.key] || reg.labelZh || "状态健康";
+    const displayStatusLabel = diagStatusMap[reg.key] || (state.lang === "en" ? "Healthy" : (reg.labelZh || "状态健康"));
     const statusColor = reg.key === "envelope_notice" ? "var(--nc-red)" : (reg.key === "cold" ? "var(--nc-cyan)" : (reg.key === "storm" ? "var(--nc-amber)" : "var(--nc-green)"));
 
     const dupHtml = diag.duplicateReads.length > 0
       ? diag.duplicateReads.map((d, idx) => `
           <div class="step-item" data-dup-idx="${idx}">
             <div class="step-head">
-              <span class="step-label"><strong>${esc(d.basename)}</strong> · 读取 ${esc(d.count)} 次</span>
-              <span class="mono" style="color:var(--nc-amber)">可省 ~${esc(fmtK(d.reclaimableTokens))}</span>
+              <span class="step-label"><strong>${esc(d.basename)}</strong> · ${t(`读取 ${esc(d.count)} 次`, `read ${esc(d.count)}x`)}</span>
+              <span class="mono" style="color:var(--nc-amber)">${t("可省", "Save")} ~${esc(fmtK(d.reclaimableTokens))}</span>
             </div>
             <div class="step-sub">
               <span class="step-snippet" title="${esc(d.targetPath)}">${esc(d.targetPath)}</span>
-              <span class="step-open-hint" data-dup-filter="${esc(d.basename)}">筛选全部 ›</span>
+              <span class="step-open-hint" data-dup-filter="${esc(d.basename)}">${t("筛选全部 ›", "Filter all ›")}</span>
             </div>
           </div>
         `).join("")
-      : `<div class="empty" style="padding:6px 0;">当前请求窗口无重复文件读取</div>`;
+      : `<div class="empty" style="padding:6px 0;">${t("当前请求窗口无重复文件读取", "No duplicate file reads in this turn")}</div>`;
 
     body.innerHTML = `
       <div class="section-head" style="margin-bottom:8px;padding:6px 8px;border:1px solid var(--nc-border);border-radius:6px;background:var(--nc-surface-2);">
-        <span class="section-title" style="color:${statusColor}">${esc(displayStatusLabel)} · 可省 ~${esc(fmtK(diag.reclaimableTokens))}</span>
-        <span class="mono" style="font-size:10.5px;color:var(--nc-muted)">子代理折叠 ${esc(diag.subagentOffloads)}次</span>
+        <span class="section-title" style="color:${statusColor}">${esc(displayStatusLabel)} · ${t("可省", "Reclaim")} ~${esc(fmtK(diag.reclaimableTokens))}</span>
+        <span class="mono" style="font-size:10.5px;color:var(--nc-muted)">${t(`子代理折叠 ${esc(diag.subagentOffloads)}次`, `Subagent offloads ${esc(diag.subagentOffloads)}x`)}</span>
       </div>
 
-      <div class="micro-k" style="margin-bottom:5px;">重复文件读取 (${esc(diag.duplicateReads.length)}) · 点击查看最重步原文</div>
+      <div class="micro-k" style="margin-bottom:5px;">${t(`重复文件读取 (${esc(diag.duplicateReads.length)}) · 点击查看最重步原文`, `Duplicate File Reads (${esc(diag.duplicateReads.length)}) · click for heaviest`)}</div>
       ${dupHtml}
 
-      <div class="micro-k" style="margin:8px 0 5px;">大体积单步驻留 (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})</div>
-      ${diag.oversizedSteps.length > 0 ? renderStepListHtml(diag.oversizedSteps) : `<div class="empty" style="padding:6px 0;">无超大单步驻留</div>`}
+      <div class="micro-k" style="margin:8px 0 5px;">${t(`大体积单步驻留 (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})`, `Oversized Steps (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})`)}</div>
+      ${diag.oversizedSteps.length > 0 ? renderStepListHtml(diag.oversizedSteps) : `<div class="empty" style="padding:6px 0;">${t("无超大单步驻留", "No oversized steps")}</div>`}
 
-      <div class="micro-k" style="margin:8px 0 5px;">本会话缓存中断归因</div>
+      <div class="micro-k" style="margin:8px 0 5px;">${t("本会话缓存中断归因", "Session Cache Break Causes")}</div>
       <div class="micro-grid">
-        <div class="micro-box"><div class="micro-k">模型切换</div><div class="micro-v">${esc(brk.modelSwitch)}</div></div>
-        <div class="micro-box"><div class="micro-k">5m TTL 过期</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
-        <div class="micro-box"><div class="micro-k">前缀失效</div><div class="micro-v">${esc(brk.prefixInvalidated)}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("模型切换", "Model Switch")}</div><div class="micro-v">${esc(brk.modelSwitch)}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("5m TTL 过期", "TTL Expired")}</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("前缀失效", "Prefix Reset")}</div><div class="micro-v">${esc(brk.prefixInvalidated)}</div></div>
       </div>
     `;
 
@@ -300,19 +304,19 @@ function renderRequestPanel(restoreSearchFocus = false) {
     const sig = state.session?.nooa?.signalState || {};
     const sigHtml = `
       <div class="micro-grid" style="margin-bottom:8px;">
-        <div class="micro-box"><div class="micro-k">信号履约</div><div class="micro-v">${esc(sig.totalSignalsAcked || 0)} / ${esc(sig.totalSignalsSent || 0)}</div></div>
-        <div class="micro-box"><div class="micro-k">上次锚点</div><div class="micro-v">${esc(fmtK(sig.lastAnchorVarTokens || 0))}</div></div>
-        <div class="micro-box"><div class="micro-k">状态</div><div class="micro-v" style="color:${sig.acknowledged === false ? "var(--nc-amber)" : "var(--nc-green)"}">${sig.acknowledged === false ? "冷却待响应" : "已对齐"}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("信号履约", "Signal Ack")}</div><div class="micro-v">${esc(sig.totalSignalsAcked || 0)} / ${esc(sig.totalSignalsSent || 0)}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("上次锚点", "Last Anchor")}</div><div class="micro-v">${esc(fmtK(sig.lastAnchorVarTokens || 0))}</div></div>
+        <div class="micro-box"><div class="micro-k">${t("状态", "State")}</div><div class="micro-v" style="color:${sig.acknowledged === false ? "var(--nc-amber)" : "var(--nc-green)"}">${sig.acknowledged === false ? t("冷却待响应", "Pending Ack") : t("已对齐", "Synced")}</div></div>
       </div>
     `;
     const cpHtml = cp
       ? `
           <div class="step-item" data-nooa-cp="1">
-            <div class="step-head"><strong>Checkpoint #${esc(cp.id)} (LSM 合成)</strong><span class="mono">${esc(cp.createdAt)}</span></div>
-            <div class="step-sub"><span class="step-snippet">${esc(cp.goal)}</span><span class="step-open-hint">查看原文</span></div>
+            <div class="step-head"><strong>Checkpoint #${esc(cp.id)} (${t("LSM 合成", "LSM Merged")})</strong><span class="mono">${esc(cp.createdAt)}</span></div>
+            <div class="step-sub"><span class="step-snippet">${esc(cp.goal)}</span><span class="step-open-hint">${t("查看原文", "View raw")}</span></div>
           </div>
         `
-      : `<div class="empty">暂无 Checkpoint</div>`;
+      : `<div class="empty">${t("暂无 Checkpoint", "No checkpoints yet")}</div>`;
     const archHtml = nooaArchives.length > 0
       ? nooaArchives.map((a, idx) => `
           <div class="step-item" data-nooa-arch="${idx}">
@@ -320,10 +324,10 @@ function renderRequestPanel(restoreSearchFocus = false) {
               <span class="step-label"><strong>[${esc(a.tag)}]</strong> ${esc(a.scope)}</span>
               <span class="mono">${esc(a.createdAt.slice(11, 19))}</span>
             </div>
-            <div class="step-sub"><span class="step-snippet">${esc(a.summary)}</span><span class="step-open-hint">查看原文</span></div>
+            <div class="step-sub"><span class="step-snippet">${esc(a.summary)}</span><span class="step-open-hint">${t("查看原文", "View raw")}</span></div>
           </div>
         `).join("")
-      : `<div class="empty">暂无 NOOA 里程碑归档</div>`;
+      : `<div class="empty">${t("暂无 NOOA 里程碑归档", "No milestone archives yet")}</div>`;
     body.innerHTML = sigHtml + cpHtml + archHtml;
     const cpEl = body.querySelector("[data-nooa-cp]");
     if (cpEl && cp) {
@@ -352,18 +356,18 @@ function renderRequestPanel(restoreSearchFocus = false) {
       });
     });
   } else if (state.activeTab === "top") {
-    if (!state.topPageData || state.topPageData.turnIndex !== t.turnIndex || (state.topPageData.q || "") !== (state.topQuery || "")) {
-      body.innerHTML = `<div class="empty">分页加载中...</div>`;
+    if (!state.topPageData || state.topPageData.turnIndex !== turn.turnIndex || (state.topPageData.q || "") !== (state.topQuery || "")) {
+      body.innerHTML = `<div class="empty">${t("分页加载中...", "Loading items...")}</div>`;
       fetchTopPage();
       return;
     }
     const d = state.topPageData;
     body.innerHTML = `
       <div class="drill-bar">
-        <span class="drill-title">全请求步骤排行 (${esc(d.totalItems)})</span>
-        <button id="top-sort-btn">${state.topSort === "step" ? "按时间" : "按占用"}</button>
+        <span class="drill-title">${t("全请求步骤排行", "All Steps Ranking")} (${esc(d.totalItems)})</span>
+        <button id="top-sort-btn">${state.topSort === "step" ? t("按时间", "By Time") : t("按占用", "By Size")}</button>
       </div>
-      ${renderSearchBarHtml(state.topQuery, "搜索步骤工具名、文件名或内容...")}
+      ${renderSearchBarHtml(state.topQuery, t("搜索步骤工具名、文件名或内容...", "Search tool, file, or content..."))}
       ${renderStepListHtml(d.items)}
       ${renderPagerHtml(d.page, d.totalPages, d.totalItems)}
     `;

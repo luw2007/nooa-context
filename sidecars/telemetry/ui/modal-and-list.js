@@ -16,12 +16,20 @@ function updateModalFooter(loaded, total, hasMore) {
   if (hasMore) {
     const remain = Math.max(0, total - loaded);
     const nextChunk = Math.min(MODAL_CHUNK_LIMIT, remain);
-    progEl.textContent = `已加载 ${loaded.toLocaleString()} / ${total.toLocaleString()} 字符`;
+    progEl.textContent = t(
+      `已加载 ${loaded.toLocaleString()} / ${total.toLocaleString()} 字符`,
+      `Loaded ${loaded.toLocaleString()} / ${total.toLocaleString()} chars`
+    );
     moreBtn.classList.remove("hidden");
     moreBtn.disabled = false;
-    moreBtn.textContent = `加载更多 (+${nextChunk.toLocaleString()} 字符)`;
+    moreBtn.textContent = t(
+      `加载更多 (+${nextChunk.toLocaleString()} 字符)`,
+      `Load more (+${nextChunk.toLocaleString()} chars)`
+    );
   } else {
-    progEl.textContent = total > 0 ? `已加载全部 ${total.toLocaleString()} 字符` : "无原文内容";
+    progEl.textContent = total > 0
+      ? t(`已加载全部 ${total.toLocaleString()} 字符`, `Loaded all ${total.toLocaleString()} chars`)
+      : t("无原文内容", "No raw content");
     moreBtn.classList.add("hidden");
     moreBtn.disabled = false;
   }
@@ -37,7 +45,7 @@ function openStaticTextModal({ title, meta, fullText }) {
   modalState.nextOffset = 0;
   modalState.loadedChars = 0;
 
-  document.getElementById("modal-title").textContent = title || "原文详情";
+  document.getElementById("modal-title").textContent = title || t("原文详情", "Raw Content");
   document.getElementById("modal-meta").textContent = meta || "";
   document.getElementById("modal-text").textContent = "";
   document.getElementById("modal-body").scrollTop = 0;
@@ -74,8 +82,8 @@ function openStepModal(item) {
 
   document.getElementById("modal-title").textContent = title;
   document.getElementById("modal-meta").textContent = metaParts.join(" · ");
-  document.getElementById("modal-text").textContent = "加载原文中...";
-  document.getElementById("modal-progress").textContent = "请求中...";
+  document.getElementById("modal-text").textContent = t("加载原文中...", "Loading content...");
+  document.getElementById("modal-progress").textContent = t("请求中...", "Fetching...");
   document.getElementById("modal-load-more-btn").classList.add("hidden");
   document.getElementById("modal-body").scrollTop = 0;
   document.getElementById("raw-modal-backdrop").classList.remove("hidden");
@@ -105,7 +113,7 @@ async function loadMoreStepChunk(isInitial = false) {
   const offset = isInitial ? 0 : modalState.nextOffset;
   moreBtn.disabled = true;
   if (!isInitial) {
-    moreBtn.textContent = "加载中...";
+    moreBtn.textContent = t("加载中...", "Loading...");
   }
 
   try {
@@ -118,7 +126,7 @@ async function loadMoreStepChunk(isInitial = false) {
     const res = await fetchJson(`/api/step?${q.toString()}`);
     if (seq !== modalState.reqSeq) return;
     if (!res.found) {
-      textEl.textContent = "(未找到该步骤原文)";
+      textEl.textContent = t("(未找到该步骤原文)", "(Step content not found)");
       updateModalFooter(0, 0, false);
       return;
     }
@@ -134,11 +142,11 @@ async function loadMoreStepChunk(isInitial = false) {
   } catch {
     if (seq !== modalState.reqSeq) return;
     if (isInitial) {
-      textEl.textContent = "加载原文失败，请重试。";
-      document.getElementById("modal-progress").textContent = "加载失败";
+      textEl.textContent = t("加载原文失败，请重试。", "Failed to load content. Please retry.");
+      document.getElementById("modal-progress").textContent = t("加载失败", "Load failed");
     } else {
       moreBtn.disabled = false;
-      moreBtn.textContent = "加载失败，点击重试";
+      moreBtn.textContent = t("加载失败，点击重试", "Failed, click to retry");
     }
   }
 }
@@ -151,12 +159,14 @@ function closeRawModal() {
 
 function renderStepListHtml(items) {
   if (!items || items.length === 0) {
-    return `<div class="empty">无记录</div>`;
+    return `<div class="empty">${t("无记录", "No items")}</div>`;
   }
   return items.map((it, idx) => {
     const sizeKb = it.rawBytes ? `${(it.rawBytes / 1024).toFixed(1)} KB` : "";
     const snippet = String(it.preview || "(empty)").replace(/\s+/g, " ").trim();
-    const hint = it.stepIndex < 0 ? "查看说明" : `${sizeKb ? `${sizeKb} · ` : ""}查看原文`;
+    const hint = it.stepIndex < 0
+      ? t("查看说明", "View note")
+      : `${sizeKb ? `${sizeKb} · ` : ""}${t("查看原文", "View raw")}`;
     return `
       <div class="step-item" data-item-idx="${idx}" data-step-index="${esc(it.stepIndex)}">
         <div class="step-head">
@@ -176,9 +186,9 @@ function renderPagerHtml(page, totalPages, totalItems) {
   if (totalItems === 0) return "";
   return `
     <div class="pager">
-      <button id="page-prev-btn" ${page <= 1 ? "disabled" : ""}>上一页</button>
-      <span id="page-indicator" class="mono">第 ${esc(page)} / ${esc(totalPages)} 页 · 共 ${esc(totalItems)} 项</span>
-      <button id="page-next-btn" ${page >= totalPages ? "disabled" : ""}>下一页</button>
+      <button id="page-prev-btn" ${page <= 1 ? "disabled" : ""}>${t("上一页", "Prev")}</button>
+      <span id="page-indicator" class="mono">${t(`第 ${esc(page)} / ${esc(totalPages)} 页 · 共 ${esc(totalItems)} 项`, `Page ${esc(page)} / ${esc(totalPages)} · ${esc(totalItems)} items`)}</span>
+      <button id="page-next-btn" ${page >= totalPages ? "disabled" : ""}>${t("下一页", "Next")}</button>
     </div>
   `;
 }
@@ -198,7 +208,7 @@ function renderSearchBarHtml(value, placeholder) {
   return `
     <div class="search-row">
       <input id="step-search-input" class="search-input" type="search" value="${esc(value || "")}" placeholder="${esc(placeholder)}" autocomplete="off" />
-      ${value ? `<button id="step-search-clear">清空</button>` : ""}
+      ${value ? `<button id="step-search-clear">${t("清空", "Clear")}</button>` : ""}
     </div>
   `;
 }
@@ -248,15 +258,15 @@ async function fetchDrillPage(restoreFocus = false) {
     state.drillPageData = await fetchJson(`/api/items?${q.toString()}`);
     renderRequestPanel(restoreFocus);
   } catch (err) {
-    const title = state.drillFilter?.title || "明细";
+    const title = state.drillFilter?.title || t("明细", "Details");
     state.drillFilter = null;
     state.drillPageData = null;
     if (body) {
       body.innerHTML = `
         <div class="empty" style="text-align:left;padding:8px;">
-          <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">下钻「${esc(title)}」失败 (${esc(err?.message || "unknown")})</div>
-          <div>后台 Sidecar 进程可能仍在运行旧版本路由，请在 Plugins Manager 开关一次 NOOA Context 后重试。</div>
-          <div style="margin-top:8px;"><button id="drill-err-back-btn">返回构成</button></div>
+          <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t(`下钻「${esc(title)}」失败`, `Failed to inspect "${esc(title)}"`)} (${esc(err?.message || "unknown")})</div>
+          <div>${t("后台 Sidecar 进程可能仍在运行旧版本路由，请在 Plugins Manager 开关一次 NOOA Context 后重试。", "The background sidecar may be running an older route. Toggle NOOA Context in Plugins Manager and retry.")}</div>
+          <div style="margin-top:8px;"><button id="drill-err-back-btn">${t("返回构成", "Back to Mix")}</button></div>
         </div>
       `;
       const backBtn = document.getElementById("drill-err-back-btn");
@@ -284,7 +294,7 @@ async function fetchTopPage(restoreFocus = false) {
     renderRequestPanel(restoreFocus);
   } catch (err) {
     if (body) {
-      body.innerHTML = `<div class="empty">加载步骤列表失败 (${esc(err?.message || "unknown")})</div>`;
+      body.innerHTML = `<div class="empty">${t("加载步骤列表失败", "Failed to load step list")} (${esc(err?.message || "unknown")})</div>`;
     }
   }
 }

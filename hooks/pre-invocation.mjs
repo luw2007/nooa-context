@@ -15,10 +15,6 @@ function formatK(tokens) {
   return `${(tokens / 1000).toFixed(1)}K`;
 }
 
-function formatPct(pct) {
-  return `${Number(pct || 0).toFixed(1)}%`;
-}
-
 function writeOfflineRecoveryPack({ dbPath, conversationId, transcriptPath, store, activeTokens, reason }) {
   const effectiveDb = dbPath || getDefaultDbPath();
   if (!effectiveDb || effectiveDb === ":memory:") return null;
@@ -42,39 +38,6 @@ function writeOfflineRecoveryPack({ dbPath, conversationId, transcriptPath, stor
   } catch {
     return null;
   }
-}
-
-function buildIncrementalArchiveMessage({ telemetry, breakdown, regime, cfg }) {
-  const s = telemetry.summary;
-  const diag = breakdown.diagnostics;
-  const dupList = diag.duplicateReads
-    .slice(0, 3)
-    .map((d) => `${d.basename}(x${d.count})`)
-    .join(", ");
-  const ttlRemaining = Math.max(0, cfg.ttlSeconds - s.idleSecondsNow);
-  const ttlTag = s.isColdNow
-    ? `cold_${Math.round(s.idleSecondsNow)}s`
-    : `warm_${Math.floor(ttlRemaining / 60)}m${String(Math.round(ttlRemaining % 60)).padStart(2, "0")}s`;
-
-  const reasons = [];
-  if (regime.deltaVarTokens >= cfg.deltaVarTokens) {
-    reasons.push(`variable context grew +${formatK(regime.deltaVarTokens)} since last archive`);
-  }
-  if (dupList && cfg.dupReclaimTokens > 0 && diag.dupReclaimTokens >= cfg.dupReclaimTokens) {
-    reasons.push(`duplicate reads: ${dupList} (~${formatK(diag.dupReclaimTokens)} reclaimable)`);
-  }
-  if (cfg.toolVelocityTokens > 0 && s.recent5ToolVelocity >= cfg.toolVelocityTokens) {
-    reasons.push(`recent 5-turn tool_outputs velocity +${formatK(s.recent5ToolVelocity)}/turn`);
-  }
-
-  return [
-    `<nooa_context_signal kind="incremental_archive" active_tokens="${s.activeContextTokens}" delta_var="${regime.deltaVarTokens}" ttl_state="${ttlTag}" break_even_turns="${s.breakEven.kStar}">`,
-    `Telemetry Fact: ${reasons.join("; ")}. Prompt Cache is ${s.isColdNow ? "COLD" : `WARM (${formatPct(s.lastTurnCacheHitPct)}, 0.1x read cost)`} — keep main trajectory strictly append-only (do NOT break prefix or run /compact mid-stream).`,
-    `Semantic Veto Rules (You have full authority):`,
-    `- VETO & IGNORE THIS SIGNAL if you are mid-transaction (half-edited files or failing build) OR expect <= 2 turns to finish.`,
-    `- OTHERWISE: call nooa_archive now to lock completed sub-decisions and file:line pointers while recall is sharp, and route upcoming multi-file searches to invoke_subagent / run_workflow.`,
-    `</nooa_context_signal>`
-  ].join("\n");
 }
 
 function buildColdWindowPiggybackMessage({ telemetry, breakdown }) {
@@ -199,11 +162,6 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     } else if (regime.isColdOpportunity) {
       candidateKind = "cold_window_piggyback";
       candidateSig = `cold:${lastTurn?.turnIndex ?? 0}`;
-    } else if (regime.isStorm) {
-      candidateKind = "incremental_archive";
-      const bucket = Math.floor(regime.deltaVarTokens / cfg.deltaVarTokens);
-      const dupBucket = breakdown.diagnostics.duplicateReads.length > 0 ? "dup" : "nodup";
-      candidateSig = `inc:${signalState.lastAnchorVarTokens}:${bucket}:${dupBucket}`;
     }
 
     if (!candidateKind) {
@@ -261,9 +219,7 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     const message =
       candidateKind === "envelope_notice"
         ? buildEnvelopeSoftNoticeMessage({ telemetry, breakdown, cfg })
-        : candidateKind === "cold_window_piggyback"
-          ? buildColdWindowPiggybackMessage({ telemetry, breakdown })
-          : buildIncrementalArchiveMessage({ telemetry, breakdown, regime, cfg });
+        : buildColdWindowPiggybackMessage({ telemetry, breakdown });
 
     return {
       injectSteps: [
