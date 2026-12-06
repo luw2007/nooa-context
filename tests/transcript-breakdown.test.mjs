@@ -611,4 +611,39 @@ describe("transcript & breakdown engine", () => {
     assert.equal(singleToPlanTel.summary.orchestratorHandoffCount, 0);
     assert.equal(singleToPlanTel.turns[1].transition, "implicit_model_switch");
   });
+
+  it("computes window capacity metadata and windowSharePct for normal and overflow requests", () => {
+    const tPath = writeJsonl("window-cap.jsonl", [
+      { step_index: 0, type: "USER_INPUT", content: "Inspect window" },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon",
+        input_tokens: 120000,
+        cache_read_tokens: 0,
+        output_tokens: 100
+      }
+    ]);
+
+    const normalReq = buildRequestBreakdown(tPath, 1);
+    assert.equal(normalReq.found, true);
+    assert.equal(normalReq.segments.length, 5);
+    assert.equal(normalReq.window.maxTokens, 500000);
+    assert.equal(normalReq.window.usedTokens, 120000);
+    assert.equal(normalReq.window.remainingTokens, 380000);
+    assert.equal(normalReq.window.usedPct, 24);
+    assert.equal(normalReq.window.remainingPct, 76);
+    assert.equal(normalReq.window.isOverflow, false);
+    for (const seg of normalReq.segments) {
+      assert.equal(typeof seg.windowSharePct, "number");
+    }
+
+    const overflowReq = buildRequestBreakdown(tPath, 1, { config: { modelWindowTokens: 50000 } });
+    assert.equal(overflowReq.window.maxTokens, 50000);
+    assert.equal(overflowReq.window.usedTokens, 120000);
+    assert.equal(overflowReq.window.remainingTokens, 0);
+    assert.equal(overflowReq.window.remainingPct, 0);
+    assert.equal(overflowReq.window.usedPct, 240);
+    assert.equal(overflowReq.window.isOverflow, true);
+  });
 });

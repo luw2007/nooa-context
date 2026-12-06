@@ -17,7 +17,7 @@
   --nc-purple: #a78bfa;
   --nc-red: #f43f5e;
   --nc-tick-color: rgba(226, 232, 240, 0.7);
-  --nc-dm-empty: #1f2937;
+  --nc-dm-empty: color-mix(in srgb, var(--nc-border) 42%, var(--nc-surface-2));
   --nc-backdrop-bg: rgba(4, 7, 13, 0.82);
   --nc-modal-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
   --nc-scrollbar-thumb: rgba(148, 163, 184, 0.35);
@@ -43,7 +43,7 @@
   --nc-purple: #7c3aed;
   --nc-red: #e11d48;
   --nc-tick-color: rgba(15, 23, 42, 0.55);
-  --nc-dm-empty: #e2e8f0;
+  --nc-dm-empty: color-mix(in srgb, var(--nc-border) 48%, var(--nc-surface-2));
   --nc-backdrop-bg: rgba(15, 23, 42, 0.45);
   --nc-modal-shadow: 0 14px 36px rgba(15, 23, 42, 0.2);
   --nc-scrollbar-thumb: rgba(71, 85, 105, 0.38);
@@ -715,6 +715,37 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   background: rgba(56, 189, 248, 0.14);
   font-weight: 600;
 }
+.compose-cap-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 10.5px;
+  color: var(--nc-muted);
+  margin-bottom: 4px;
+}
+.compose-cap-row strong {
+  color: var(--nc-text);
+  font-weight: 600;
+}
+.compose-overflow {
+  color: var(--nc-red) !important;
+}
+.compose-max-btn {
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1px dashed var(--nc-muted);
+  border-radius: 0;
+  background: transparent;
+  color: var(--nc-text);
+  font-size: inherit;
+  cursor: pointer;
+}
+.compose-max-btn:hover {
+  color: var(--nc-cyan);
+  border-bottom-color: var(--nc-cyan);
+}
 .stacked-bar {
   display: flex;
   height: 10px;
@@ -755,6 +786,10 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   background: var(--nc-dm-empty);
   cursor: pointer;
   transition: opacity 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+}
+.dm-cell.dm-empty {
+  cursor: default;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nc-border) 45%, transparent);
 }
 .dot-matrix.dm-selected:not(.dm-hovering) .dm-cell {
   opacity: 0.25;
@@ -865,6 +900,17 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   flex-shrink: 0;
 }
 .cat-row:hover { border-color: var(--nc-cyan); }
+.dot-free {
+  background: var(--nc-dm-empty);
+  box-shadow: inset 0 0 0 1px var(--nc-border);
+}
+.cat-row-free {
+  cursor: default;
+  color: var(--nc-muted);
+}
+.cat-row-free:hover {
+  border-color: var(--nc-border);
+}
 .tool-item {
   margin-bottom: 6px;
   font-size: 11px;

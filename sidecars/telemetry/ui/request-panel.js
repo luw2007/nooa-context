@@ -36,11 +36,37 @@ function renderRequestPanel(restoreSearchFocus = false) {
   });
 
   if (state.activeTab === "compose") {
+    const win = req.window || {};
+    const maxTokens = Math.max(1, Number(win.maxTokens) || Number(state.session?.thresholds?.modelWindowTokens) || 500000);
+    const activeTokens = Number(turn.activeTokens) || 0;
+    const remainingTokens = win.remainingTokens !== undefined ? Math.max(0, Number(win.remainingTokens) || 0) : Math.max(0, maxTokens - activeTokens);
+    const usedPct = win.usedPct !== undefined ? Number(win.usedPct) : Math.round((activeTokens / maxTokens) * 1000) / 10;
+    const remainingPct = win.remainingPct !== undefined ? Number(win.remainingPct) : Math.round((remainingTokens / maxTokens) * 1000) / 10;
+    const isOverflow = win.isOverflow !== undefined ? Boolean(win.isOverflow) : activeTokens > maxTokens;
+    const scaleTotal = isOverflow ? Math.max(1, activeTokens) : maxTokens;
+    const cellUnitTokens = Math.round(scaleTotal / 100);
+    const freeLbl = t("剩余可用空间", "Free Space");
+    const segWinPct = (s) => s.windowSharePct ?? (Math.round(((Number(s.tokens) || 0) / maxTokens) * 1000) / 10);
+
     const segBar = req.segments.map((s) => {
       const lbl = segLabel(s);
-      return `<div data-category="${esc(s.key)}" data-title="${esc(lbl)}" style="width:${s.sharePct}%;background:${s.color};cursor:pointer" title="${esc(lbl)}: ${s.tokens.toLocaleString()} (${s.sharePct}%)"></div>`;
-    }).join("");
-    const dotMatrix = buildDotMatrixHtml(req.segments);
+      const winPct = segWinPct(s);
+      const barW = scaleTotal > 0 ? ((s.tokens / scaleTotal) * 100).toFixed(3) : "0";
+      return `<div data-category="${esc(s.key)}" data-title="${esc(lbl)}" style="width:${barW}%;background:${s.color};cursor:pointer" title="${esc(lbl)}: ${s.tokens.toLocaleString()} (${t(`占上限 ${winPct}% · 占当前 ${s.sharePct}%`, `${winPct}% of max · ${s.sharePct}% of active`)})"></div>`;
+    }).join("") + (remainingTokens > 0
+      ? `<div class="stacked-bar-free" data-category="free_space" style="flex:1;background:var(--nc-dm-empty);cursor:default" title="${esc(freeLbl)}: ${remainingTokens.toLocaleString()} (${remainingPct}%)"></div>`
+      : "");
+
+    const capHeaderHtml = `
+      <div class="compose-cap-row">
+        <span>${t("已用", "Used")} <strong class="mono${isOverflow ? " compose-overflow" : ""}">${esc(fmtK(activeTokens))}</strong> / <button type="button" class="compose-max-btn mono" id="compose-max-btn" title="${t("点击在设置中调整 Max Token 上限", "Click to adjust Max Token window in Settings")}">${esc(fmtK(maxTokens))}</button> <span class="mono${isOverflow ? " compose-overflow" : ""}">(${esc(usedPct)}%${isOverflow ? ` · ${t("超上限", "Over Max")}` : ""})</span></span>
+        <span>${isOverflow
+          ? `<span class="mono" style="color:var(--nc-amber)">${t(`按当前缩放 · 1格≈${fmtK(cellUnitTokens)}`, `Scaled to active · ~${fmtK(cellUnitTokens)}/cell`)}</span>`
+          : `${t("剩余", "Free")} <span class="mono">${esc(fmtK(remainingTokens))} (${esc(remainingPct)}%)</span> · <span class="mono">${t(`1格≈${fmtK(cellUnitTokens)}`, `~${fmtK(cellUnitTokens)}/cell`)}</span>`}</span>
+      </div>
+    `;
+
+    const dotMatrix = buildDotMatrixHtml(req.segments, { maxTokens, usedTokens: activeTokens, remainingTokens, usedPct, remainingPct, isOverflow });
 
     const isDrilling = Boolean(state.drillFilter && state.drillPageData);
     let belowHtml = "";
@@ -61,13 +87,21 @@ function renderRequestPanel(restoreSearchFocus = false) {
     } else {
       const catRows = req.segments.map((s) => {
         const lbl = segLabel(s);
+        const winPct = segWinPct(s);
         return `
-        <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}">
+        <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}" title="${t(`占 Max 上限 ${winPct}% · 占当前请求 ${s.sharePct}%`, `${winPct}% of max window · ${s.sharePct}% of active request`)}">
           <span><i class="dot" style="background:${s.color}"></i> ${esc(lbl)}</span>
-          <span class="mono">${esc(fmtK(s.tokens))} (${esc(s.sharePct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
+          <span class="mono">${esc(fmtK(s.tokens))} (${esc(winPct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
         </div>
       `;
-      }).join("");
+      }).join("") + `
+        <div class="cat-row cat-row-free" data-category="free_space">
+          <span><i class="dot dot-free"></i> ${esc(freeLbl)}</span>
+          ${isOverflow
+            ? `<span class="mono compose-overflow">${t(`超上限 +${fmtK(activeTokens - maxTokens)}`, `Over +${fmtK(activeTokens - maxTokens)}`)}</span>`
+            : `<span class="mono">${esc(fmtK(remainingTokens))} (${esc(remainingPct)}%)</span>`}
+        </div>
+      `;
 
       const maxTool = req.toolBreakdown[0]?.tokens || 1;
       const toolRows = req.toolBreakdown.length > 0
@@ -94,10 +128,16 @@ function renderRequestPanel(restoreSearchFocus = false) {
     }
 
     body.innerHTML = `
+      ${capHeaderHtml}
       <div class="stacked-bar">${segBar}</div>
       ${dotMatrix}
       ${belowHtml}
     `;
+
+    const maxBtn = body.querySelector("#compose-max-btn");
+    if (maxBtn && typeof openSettingsModal === "function") {
+      maxBtn.addEventListener("click", () => openSettingsModal());
+    }
 
     const segMap = new Map(req.segments.map((s) => [s.key, s]));
     const dmEl = body.querySelector("#dot-matrix");
@@ -130,12 +170,24 @@ function renderRequestPanel(restoreSearchFocus = false) {
       });
 
       const seg = segMap.get(catKey);
-      if (seg && dmTooltip && dmWrap && anchorEl) {
+      if (catKey === "free_space" && dmTooltip && dmWrap && anchorEl) {
         dmTooltip.innerHTML = `
-          <div class="dm-tooltip-head"><i class="dot" style="background:${seg.color}"></i><span>${esc(segLabel(seg))}</span></div>
-          <div class="dm-tooltip-sub">${esc(fmtK(seg.tokens))} (${esc(seg.sharePct)}%) · ${esc(seg.itemCount)}${t("项 · 点击下钻", " items · click to inspect")}</div>
+          <div class="dm-tooltip-head"><i class="dot dot-free"></i><span>${esc(freeLbl)}</span></div>
+          <div class="dm-tooltip-sub">${esc(fmtK(remainingTokens))} (${esc(remainingPct)}%) · ${t(`1格≈${fmtK(cellUnitTokens)}`, `~${fmtK(cellUnitTokens)}/cell`)}</div>
         `;
         dmTooltip.classList.remove("hidden");
+      } else if (seg && dmTooltip && dmWrap && anchorEl) {
+        const winPct = segWinPct(seg);
+        dmTooltip.innerHTML = `
+          <div class="dm-tooltip-head"><i class="dot" style="background:${seg.color}"></i><span>${esc(segLabel(seg))}</span></div>
+          <div class="dm-tooltip-sub">${esc(fmtK(seg.tokens))} (${esc(winPct)}% ${t("上限", "max")} · ${esc(seg.sharePct)}% ${t("当前", "used")}) · ${esc(seg.itemCount)}${t("项 · 点击下钻", " items · click to inspect")}</div>
+        `;
+        dmTooltip.classList.remove("hidden");
+      } else if (dmTooltip) {
+        dmTooltip.classList.add("hidden");
+      }
+
+      if (dmTooltip && !dmTooltip.classList.contains("hidden") && dmWrap && anchorEl) {
         const wrapRect = dmWrap.getBoundingClientRect();
         const cellRect = anchorEl.getBoundingClientRect();
         const rawLeft = cellRect.left - wrapRect.left + cellRect.width / 2;
@@ -145,8 +197,6 @@ function renderRequestPanel(restoreSearchFocus = false) {
         const maxLeft = Math.max(minLeft, wrapRect.width - tipW / 2 - 4);
         dmTooltip.style.left = `${Math.max(minLeft, Math.min(maxLeft, rawLeft)).toFixed(1)}px`;
         dmTooltip.style.top = `${Math.max(2, rawTop).toFixed(1)}px`;
-      } else if (dmTooltip) {
-        dmTooltip.classList.add("hidden");
       }
     };
 
@@ -171,6 +221,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
     body.querySelectorAll("[data-category]").forEach((el) => {
       el.addEventListener("click", async () => {
         const clickedCat = el.getAttribute("data-category");
+        if (!clickedCat || clickedCat === "free_space") return;
         if (state.drillFilter && !state.drillFilter.toolName && state.drillFilter.category === clickedCat) {
           state.drillFilter = null;
           state.drillPageData = null;

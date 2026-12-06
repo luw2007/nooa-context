@@ -256,6 +256,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
         "/ui/components.css",
         "/ui/core.js",
         "/ui/conv-picker.js",
+        "/ui/settings-modal.js",
         "/ui/hero.js",
         "/ui/chart.js",
         "/ui/modal-and-list.js",
@@ -413,6 +414,11 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       const req = await (await fetch(`http://127.0.0.1:${port}/api/request?${cq}turn=1`)).json();
       assert.equal(req.found, true);
       assert.equal(req.segments.length, 5);
+      assert.ok(req.window && Number(req.window.maxTokens) > 0);
+      assert.ok(req.window.remainingTokens >= 0);
+      for (const seg of req.segments) {
+        assert.equal(typeof seg.windowSharePct, "number");
+      }
 
       const globalRes = await (await fetch(`http://127.0.0.1:${port}/api/global`)).json();
       assert.ok(globalRes.execution && globalRes.roi);

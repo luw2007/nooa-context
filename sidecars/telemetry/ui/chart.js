@@ -500,27 +500,64 @@ function buildMultiTrackPlot(turns, opts) {
   return out.join("");
 }
 
-function buildDotMatrixHtml(segments) {
+function buildDotMatrixHtml(segments, windowInfo = null) {
+  const TOTAL_CELLS = 100;
+  const activeTokens = segments.reduce((acc, s) => acc + Math.max(0, Number(s.tokens) || 0), 0);
+  const maxTokens = Math.max(
+    1,
+    Number(windowInfo?.maxTokens) || Number(state.session?.thresholds?.modelWindowTokens) || 500000
+  );
+  const isOverflow = activeTokens > maxTokens;
+  const remainingTokens = Math.max(0, maxTokens - activeTokens);
+  const remainingPct = Math.round((remainingTokens / maxTokens) * 1000) / 10;
+
+  let occupiedCells = 0;
+  if (activeTokens > 0) {
+    occupiedCells = isOverflow
+      ? TOTAL_CELLS
+      : Math.min(TOTAL_CELLS, Math.max(1, Math.round((activeTokens / maxTokens) * TOTAL_CELLS)));
+  }
+  const freeCells = TOTAL_CELLS - occupiedCells;
+
+  const counts = segments.map(() => 0);
+  if (occupiedCells > 0 && activeTokens > 0) {
+    const remainders = segments.map((seg, idx) => {
+      const tok = Math.max(0, Number(seg.tokens) || 0);
+      const exact = (tok / activeTokens) * occupiedCells;
+      const base = Math.floor(exact);
+      counts[idx] = base;
+      return { idx, rem: exact - base, tokens: tok };
+    });
+    let leftover = occupiedCells - counts.reduce((a, b) => a + b, 0);
+    remainders.sort((a, b) => (b.rem - a.rem) || (b.tokens - a.tokens));
+    for (let i = 0; i < leftover && i < remainders.length; i++) {
+      counts[remainders[i].idx] += 1;
+    }
+  }
+
   const cells = [];
-  for (const seg of segments) {
-    const count = Math.max(0, Math.round(seg.sharePct));
+  for (let idx = 0; idx < segments.length; idx++) {
+    const seg = segments[idx];
+    const count = counts[idx] || 0;
     const lbl = segLabel(seg);
-    for (let i = 0; i < count && cells.length < 100; i++) {
+    const winPct = seg.windowSharePct ?? (Math.round(((Number(seg.tokens) || 0) / maxTokens) * 1000) / 10);
+    for (let i = 0; i < count; i++) {
       cells.push(
-        `<div class="dm-cell" data-category="${esc(seg.key)}" data-title="${esc(lbl)}" data-tokens="${seg.tokens}" data-pct="${seg.sharePct}" data-count="${seg.itemCount}" data-color="${seg.color}" style="background:${seg.color}"></div>`
+        `<div class="dm-cell" data-category="${esc(seg.key)}" data-title="${esc(lbl)}" data-tokens="${seg.tokens}" data-pct="${winPct}" data-active-pct="${seg.sharePct}" data-count="${seg.itemCount}" data-color="${seg.color}" style="background:${seg.color}"></div>`
       );
     }
   }
-  const fallback = segments[0] || { key: "system_prefix", labelZh: "静态前缀", labelEn: "Static Prefix", tokens: 0, sharePct: 0, itemCount: 0, color: "#64748b" };
-  const fallbackLbl = segLabel(fallback);
-  while (cells.length < 100) {
+
+  const freeLbl = t("剩余可用空间", "Free Space");
+  for (let i = 0; i < freeCells; i++) {
     cells.push(
-      `<div class="dm-cell" data-category="${esc(fallback.key)}" data-title="${esc(fallbackLbl)}" data-tokens="${fallback.tokens}" data-pct="${fallback.sharePct}" data-count="${fallback.itemCount}" data-color="${fallback.color}" style="background:${fallback.color}"></div>`
+      `<div class="dm-cell dm-empty" data-category="free_space" data-title="${esc(freeLbl)}" data-tokens="${remainingTokens}" data-pct="${remainingPct}" data-count="0"></div>`
     );
   }
+
   return `
     <div class="dm-wrap" id="dm-wrap">
-      <div class="dot-matrix" id="dot-matrix">${cells.slice(0, 100).join("")}</div>
+      <div class="dot-matrix" id="dot-matrix">${cells.slice(0, TOTAL_CELLS).join("")}</div>
       <div class="dm-tooltip hidden" id="dm-tooltip"></div>
     </div>
   `;
