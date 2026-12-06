@@ -12,16 +12,14 @@ import { loadNooaConfig } from "../lib/config.mjs";
 import { formatRelayTitle, resolveRelayScope } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
 import { resolveTranscriptPath } from "../lib/transcript.mjs";
+import { formatTtlShort } from "../lib/ttl-estimator.mjs";
 
 function buildZeroTokenUserMarkdown(markdown) {
   return {
     injectSteps: [
       {
-        systemMessage: {
-          systemMessage: "",
-          metadata: {
-            user_markdown: markdown
-          }
+        errorMessage: {
+          userMessage: markdown
         }
       }
     ],
@@ -33,7 +31,8 @@ function copyTextToClipboard(text) {
   if (process.platform !== "darwin" || typeof text !== "string" || !text) return false;
   try {
     execFileSync("pbcopy", [], {
-      input: text,
+      input: Buffer.from(text, "utf8"),
+      env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
       timeout: 300,
       stdio: ["pipe", "ignore", "ignore"]
     });
@@ -93,13 +92,72 @@ function buildCompactInstruction(archives, duplicateReads) {
     : `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
 }
 
-export async function handleSlashCommand(payload = {}, options = {}) {
-  const invNum = payload.invocationNum;
-  if (Number.isFinite(invNum) && invNum > 1) {
-    return null;
+function inspectTrailingTranscript(transcriptPath) {
+  if (typeof transcriptPath !== "string" || !transcriptPath.trim()) {
+    return { trailingStep: null, lastUserInputStep: null };
   }
-  const parsed = parseNooaSlashCommand(payload.lastUserInput);
+  try {
+    const stat = fs.statSync(transcriptPath);
+    if (!stat.isFile() || stat.size === 0) {
+      return { trailingStep: null, lastUserInputStep: null };
+    }
+    const readSize = Math.min(stat.size, 65536);
+    const fd = fs.openSync(transcriptPath, "r");
+    try {
+      const buf = Buffer.alloc(readSize);
+      fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
+      const lines = buf.toString("utf8").trim().split("\n");
+      let trailingStep = null;
+      let lastUserInputStep = null;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        let parsed;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!trailingStep && parsed?.type && parsed.type !== "SYSTEM_MESSAGE") {
+          trailingStep = parsed;
+        }
+        if (!lastUserInputStep && parsed?.type === "USER_INPUT") {
+          lastUserInputStep = parsed;
+        }
+        if (trailingStep && lastUserInputStep) break;
+      }
+      return { trailingStep, lastUserInputStep };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return { trailingStep: null, lastUserInputStep: null };
+  }
+}
+
+export async function handleSlashCommand(payload = {}, options = {}) {
+  const { trailingStep, lastUserInputStep } = inspectTrailingTranscript(payload.transcriptPath);
+  const rawInput =
+    (typeof payload.lastUserInput === "string" && payload.lastUserInput.trim())
+      ? payload.lastUserInput
+      : (trailingStep?.type === "USER_INPUT" && typeof trailingStep.content === "string" ? trailingStep.content : "");
+  const parsed = parseNooaSlashCommand(rawInput);
   if (!parsed) return null;
+
+  // Prevent mid-turn or post-error infinite re-entry loops:
+  // If the transcript tail is already an ERROR_MESSAGE or GENERIC tool result, or if the
+  // latest USER_INPUT matching this slash command already has subsequent steps, do not re-fire.
+  if (trailingStep && trailingStep.type !== "USER_INPUT") {
+    if (trailingStep.type === "ERROR_MESSAGE" || trailingStep.type === "GENERIC") {
+      return null;
+    }
+    if (lastUserInputStep && typeof lastUserInputStep.content === "string") {
+      const prevParsed = parseNooaSlashCommand(lastUserInputStep.content);
+      if (prevParsed && prevParsed.command === parsed.command && prevParsed.args === parsed.args) {
+        return null;
+      }
+    }
+  }
 
   const dbPath = options.dbPath ?? getDefaultDbPath();
   const conversationId =
@@ -107,6 +165,33 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     process.env.ANTIGRAVITY_CONVERSATION_ID ||
     process.env.CONVERSATION_ID ||
     "default";
+
+  // Deduplicate by exact USER_INPUT step index so the same command can never execute twice
+  // even if PreInvocation re-fires before the transcript flushes ERROR_MESSAGE.
+  const effectiveDb = dbPath || getDefaultDbPath();
+  const dedupPath =
+    options.dedupPath ??
+    (effectiveDb && effectiveDb !== ":memory:" ? path.join(path.dirname(effectiveDb), "slash-dedup.json") : null);
+  const stepKey =
+    trailingStep?.type === "USER_INPUT" && trailingStep.step_index != null
+      ? `${trailingStep.step_index}:${parsed.command}`
+      : null;
+  if (dedupPath && stepKey) {
+    try {
+      const seen = JSON.parse(fs.readFileSync(dedupPath, "utf8"));
+      if (seen?.[conversationId] === stepKey) return null;
+    } catch {}
+    try {
+      let seen = {};
+      try {
+        const prev = JSON.parse(fs.readFileSync(dedupPath, "utf8"));
+        if (prev && typeof prev === "object") seen = prev;
+      } catch {}
+      seen[conversationId] = stepKey;
+      fs.mkdirSync(path.dirname(dedupPath), { recursive: true });
+      fs.writeFileSync(dedupPath, JSON.stringify(seen), "utf8");
+    } catch {}
+  }
   const resolvedPath = resolveTranscriptPath({
     transcriptPath: payload.transcriptPath,
     conversationId
@@ -137,18 +222,15 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       const compactCmd = buildCompactInstruction(archives, duplicateReads);
       const copied = copyFn(compactCmd);
       const copyHint = copied
-        ? `已自动复制到剪贴板，直接 \`Cmd+V\` + 回车即可执行（或点击 [/compact](slashCommand;compact)）：`
-        : `因 \`/compact\` 为宿主内建用户斜杠命令，请复制下方指令发送（或点击 [/compact](slashCommand;compact)）：`;
-      const md = [
-        `### NOOA Context Compact（0 Token · 活跃上下文 ${formatK(activeTokens)} · 已合并归档 ${archives.length} 条）`,
-        ``,
+        ? `已自动复制到剪贴板，直接 Cmd+V + 回车即可执行：`
+        : `请复制下方 /compact 指令并发送：`;
+      const text = [
+        `[NOOA Context Compact | 0 Token · 活跃上下文 ${formatK(activeTokens)} · 归档 ${archives.length} 条]`,
         copyHint,
         ``,
-        "```text",
-        compactCmd,
-        "```"
+        compactCmd
       ].join("\n");
-      return buildZeroTokenUserMarkdown(md);
+      return buildZeroTokenUserMarkdown(text);
     }
 
     const packMarkdown = buildRecoveryPackMarkdown({
@@ -168,15 +250,12 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         markdown: packMarkdown
       });
       const copied = copyFn(packMarkdown);
-      const md = [
-        `### NOOA Context 导出完成（0 Token · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}）`,
-        exportPath ? `- **文件**：[${path.basename(exportPath)}](file://${exportPath})` : `- **状态**：本地生成（未写入文件）`,
-        ``,
-        `~~~~markdown`,
-        packMarkdown,
-        `~~~~`
-      ].join("\n");
-      return buildZeroTokenUserMarkdown(md);
+      const lines = [
+        `[NOOA Context 导出完成 | 0 Token · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}]`,
+        exportPath ? `文件：${exportPath}` : `状态：本地生成（未写入文件）`,
+        copied ? `直接 Cmd+V 即可粘贴完整交接包。` : `\n${packMarkdown}`
+      ];
+      return buildZeroTokenUserMarkdown(lines.join("\n"));
     }
 
     // parsed.command === "new"
@@ -223,13 +302,12 @@ export async function handleSlashCommand(payload = {}, options = {}) {
               });
               store.recordSignalAck(conversationId, variableTokens);
             } catch {}
-            const md = [
-              `### NOOA Context 已新开对话（0 Token · 已合并 ${archives.length} 条归档）`,
-              ``,
-              `- **新对话**：[打开新对话 (${newId.slice(0, 8)})](conversation://${newId})`,
-              `- **源会话**：\`${conversationId.slice(0, 8)}\`（活跃上下文 ${formatK(activeTokens)}）`
+            const text = [
+              `[NOOA Context 已新开对话 | 0 Token · 已合并 ${archives.length} 条归档]`,
+              `新对话：conversation://${newId}`,
+              `源会话：${conversationId.slice(0, 8)}（活跃上下文 ${formatK(activeTokens)}）`
             ].join("\n");
-            return buildZeroTokenUserMarkdown(md);
+            return buildZeroTokenUserMarkdown(text);
           }
         }
       } catch {}
@@ -244,21 +322,15 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     const copied = copyFn(packMarkdown);
     const reason =
       !lsAddress || !csrfToken
-        ? "当前 Hook 环境未注入 `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN`"
-        : "调用 `ConversationService/CreateConversation` 失败";
-    const md = [
-      `### NOOA Context 新开对话已回退为本地交接包（0 Token${copied ? " · 已复制到剪贴板" : ""}）`,
-      `- **原因**：${reason}`,
-      fallbackPath ? `- **已保存文件**：[${path.basename(fallbackPath)}](file://${fallbackPath})` : "",
-      `- 可直接${copied ? "在新对话中 `Cmd+V` 粘贴交接包" : "复制下方交接包到新对话"}，或在 [NOOA Context](sidecar://nooa-context/telemetry/) 面板点击「新开对话」：`,
-      ``,
-      `~~~~markdown`,
-      packMarkdown,
-      `~~~~`
-    ]
-      .filter(Boolean)
-      .join("\n");
-    return buildZeroTokenUserMarkdown(md);
+        ? "当前 Hook 环境未注入 ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN"
+        : "调用 ConversationService/CreateConversation 失败";
+    const lines = [
+      `[NOOA Context 新开对话已回退为本地交接包 | 0 Token${copied ? " · 已复制到剪贴板" : ""}]`,
+      `原因：${reason}`,
+      fallbackPath ? `文件：${fallbackPath}` : "",
+      copied ? `直接在新对话中 Cmd+V 粘贴交接包即可继续。` : `\n${packMarkdown}`
+    ].filter(Boolean);
+    return buildZeroTokenUserMarkdown(lines.join("\n"));
   } finally {
     if (ownsStore) {
       store.close();
@@ -301,10 +373,11 @@ function buildColdWindowPiggybackMessage({ telemetry, breakdown, cfg }) {
   const s = incoming ? { ...summary, activeContextTokens: incoming.activeTokens, idleSecondsNow: incoming.idleSecondsNow } : summary;
   const diag = breakdown.diagnostics;
   const idleMins = Math.max(1, Math.round(s.idleSecondsNow / 60));
+  const effectiveTtlSec = telemetry.thresholds?.ttlSeconds || cfg.ttlSeconds;
 
   return [
     `<nooa_context_signal kind="cold_window_piggyback" active_tokens="${s.activeContextTokens}" idle_seconds="${s.idleSecondsNow}" reclaimable="${diag.reclaimableTokens}" break_even_turns="1">`,
-    `Telemetry Fact: Session idled ${idleMins}m (>= ${Math.max(1, Math.round(cfg.ttlSeconds / 60))}m TTL); cloud prefix cache already expired (reclaimable ~${formatK(diag.reclaimableTokens)}).`,
+    `Telemetry Fact: Session idled ${idleMins}m (>= ${formatTtlShort(effectiveTtlSec)} TTL); cloud prefix cache already expired (reclaimable ~${formatK(diag.reclaimableTokens)}).`,
     `Policy (Non-Interrupting Piggyback):`,
     `1. Answer the user's current request directly first — DO NOT block or divert this turn into a forced session switch.`,
     `2. If this turn completes a milestone and you expect > 2 future turns, append a concise nooa_archive call afterwards so the next pause can relay with zero loss.`,
@@ -350,6 +423,7 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     toolVelocityTokens: options.toolVelocityTokens,
     dupReclaimTokens: options.dupReclaimTokens,
     minColdReclaimTokens: options.minColdReclaimTokens,
+    ttlMode: options.ttlMode,
     ttlSeconds: options.ttlSeconds,
     cooldownTurns: options.cooldownTurns,
     maxRetries: options.maxRetries,
@@ -378,7 +452,13 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     const telemetry = buildSessionTelemetry(resolvedPath, {
       config: cfg,
       nowMs,
-      signalState
+      signalState,
+      dbPath,
+      ttlIndex: options.ttlIndex,
+      scanLocalHistory: options.scanLocalHistory,
+      geminiDir: options.geminiDir,
+      ttlHistoryConversations: options.ttlHistoryConversations,
+      ttlCachePath: options.ttlCachePath
     });
     if (!telemetry.found || telemetry.summary.activeContextTokens <= 0) {
       return {};

@@ -25,7 +25,7 @@ A zero-dependency, cache-safe model-driven context management & quantifiable tel
 
 ## Slash Subcommands
 
-Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports both `/nooa-context` and the short alias `/nc`; `compact` and `export` auto-copy to clipboard on macOS). When context crosses high-water or cold-window thresholds, `PostInvocation` also renders a 1-line zero-token status bar (`systemMessage: ""`) right above the input box.
+Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports both `/nooa-context` and the short alias `/nc`; `compact` and `export` auto-copy to clipboard on macOS).
 
 | Command | Short Alias | Sidecar Button | Action |
 | :--- | :--- | :--- | :--- |

@@ -5,7 +5,6 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { evaluatePostInvocation } from "../hooks/post-invocation.mjs";
 import { evaluatePreInvocation, handleSlashCommand, parseNooaSlashCommand } from "../hooks/pre-invocation.mjs";
 import { saveNooaConfig } from "../lib/config.mjs";
 import { NooaContextStore } from "../lib/store.mjs";
@@ -171,7 +170,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     // Below 250K governance floor (active 70K) -> silent even after 300s idle
     const belowFloor = evaluatePreInvocation(
       { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 400000 }
+      { dbPath: tmpDb, nowMs: baseMs + 400000, scanLocalHistory: false }
     );
     assert.deepEqual(belowFloor, {});
 
@@ -180,7 +179,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     writeTrajectory(turns);
     const res = evaluatePreInvocation(
       { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 400000 } // 380s idle >= 300s TTL
+      { dbPath: tmpDb, nowMs: baseMs + 400000, scanLocalHistory: false } // 380s idle >= 300s fallback TTL
     );
     assert.equal(res.injectSteps?.length, 1);
     const msg = res.injectSteps[0].systemMessage.systemMessage;
@@ -192,16 +191,102 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     saveNooaConfig({ scope: "session", conversationId: cidPaused, paused: true }, { dbPath: tmpDb });
     const pausedRes = evaluatePreInvocation(
       { conversationId: cidPaused, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 400000 }
+      { dbPath: tmpDb, nowMs: baseMs + 400000, scanLocalHistory: false }
     );
     assert.deepEqual(pausedRes, {});
 
     saveNooaConfig({ scope: "session", conversationId: cidPaused, paused: false }, { dbPath: tmpDb });
     const resumedRes = evaluatePreInvocation(
       { conversationId: cidPaused, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, nowMs: baseMs + 400000 }
+      { dbPath: tmpDb, nowMs: baseMs + 400000, scanLocalHistory: false }
     );
     assert.equal(resumedRes.injectSteps?.length, 1);
+  });
+
+  it("dynamically learns per-model TTL from historical transcripts in auto mode", () => {
+    const fakeGemini = path.join(tmpDir, "fake-gemini-ttl");
+    const histDir = path.join(fakeGemini, "antigravity", "brain", "hist-60m", ".system_generated", "logs");
+    fs.mkdirSync(histDir, { recursive: true });
+    const baseMs = Date.parse("2026-12-05T00:00:00.000Z");
+    const histRows = [{ step_index: 0, type: "USER_INPUT", content: "hi", created_at: new Date(baseMs).toISOString() }];
+    let curMs = baseMs + 1000;
+    let step = 1;
+    // Build a realistic 60m TTL history for model "gemini-4-custom-high": warm up to 45m, cold at 70m-90m
+    const intervals = [
+      { dt: 1200, warm: true },
+      { dt: 1800, warm: true },
+      { dt: 2400, warm: true },
+      { dt: 2700, warm: true },
+      { dt: 4200, warm: false },
+      { dt: 4800, warm: false },
+      { dt: 5400, warm: false }
+    ];
+    histRows.push({
+      step_index: step++,
+      type: "PLANNER_RESPONSE",
+      model: "gemini-4-custom-high",
+      input_tokens: 30000,
+      cache_read_tokens: 0,
+      created_at: new Date(curMs).toISOString()
+    });
+    for (const iv of intervals) {
+      curMs += iv.dt * 1000;
+      histRows.push({
+        step_index: step++,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-custom-high",
+        input_tokens: iv.warm ? 2000 : 40000,
+        cache_read_tokens: iv.warm ? 38000 : 0,
+        created_at: new Date(curMs).toISOString()
+      });
+    }
+    fs.writeFileSync(path.join(histDir, "transcript.jsonl"), histRows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+
+    const curPath = path.join(tmpDir, "dynamic-ttl-cur.jsonl");
+    const tNow = baseMs + 20000000;
+    fs.writeFileSync(
+      curPath,
+      [
+        { step_index: 0, type: "USER_INPUT", content: "work", created_at: new Date(tNow).toISOString() },
+        {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-custom-high",
+          input_tokens: 20000,
+          cache_read_tokens: 0,
+          tool_calls: [{ name: "run_command", args: { CommandLine: "npm test" } }],
+          created_at: new Date(tNow + 1000).toISOString()
+        },
+        { step_index: 2, type: "GENERIC", content: "X".repeat(180000), created_at: new Date(tNow + 2000).toISOString() },
+        {
+          step_index: 3,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-custom-high",
+          input_tokens: 50000,
+          cache_read_tokens: 210000,
+          created_at: new Date(tNow + 5000).toISOString()
+        }
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+      "utf8"
+    );
+
+    // At 400s idle (which exceeds static 300s fallback), dynamic ~57.5m TTL keeps it silent
+    const warmRes = evaluatePreInvocation(
+      { conversationId: "dyn-ttl-conv", transcriptPath: curPath },
+      { dbPath: tmpDb, geminiDir: fakeGemini, ttlCachePath: null, nowMs: tNow + 405000 }
+    );
+    assert.deepEqual(warmRes, {});
+
+    // At 3605s idle (>= dynamic ~57.5m TTL), cold_window_piggyback triggers with dynamic TTL
+    const coldRes = evaluatePreInvocation(
+      { conversationId: "dyn-ttl-conv", transcriptPath: curPath },
+      { dbPath: tmpDb, geminiDir: fakeGemini, ttlCachePath: null, nowMs: tNow + 3605000 }
+    );
+    assert.equal(coldRes.injectSteps?.length, 1);
+    assert.match(coldRes.injectSteps[0].systemMessage.systemMessage, /kind="cold_window_piggyback"/);
+    assert.match(coldRes.injectSteps[0].systemMessage.systemMessage, /57\.5m TTL/);
   });
 
   it("fails open with {} on malformed stdin or missing transcript", () => {
@@ -397,8 +482,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(compactRun.status, 0);
     const compactOut = JSON.parse(compactRun.stdout.trim());
     assert.equal(compactOut.terminationBehavior, "terminate");
-    assert.equal(compactOut.injectSteps[0].systemMessage.systemMessage, "");
-    assert.match(compactOut.injectSteps[0].systemMessage.metadata.user_markdown, /\/compact .*phase-1/);
+    assert.match(compactOut.injectSteps[0].errorMessage.userMessage, /\/compact .*phase-1/);
 
     // 2) /nc export writes scratch file, auto-copies, and terminates
     const exportDir = path.join(tmpDir, "export-art");
@@ -423,9 +507,9 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     const exportedFile = path.join(exportDir, "scratch", "nooa-context-export.md");
     assert.ok(fs.existsSync(exportedFile));
     assert.equal(copiedTexts.length, 1);
-    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /已复制到剪贴板/);
-    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /nooa-context-export\.md/);
-    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /Completed auth refactor/);
+    assert.match(exportOut.injectSteps[0].errorMessage.userMessage, /已复制到剪贴板/);
+    assert.match(exportOut.injectSteps[0].errorMessage.userMessage, /nooa-context-export\.md/);
+    assert.match(fs.readFileSync(exportedFile, "utf8"), /Completed auth refactor/);
 
     // 3) /nooa-context new relays via mock ConversationService at 0 tokens
     const mockLs = http.createServer((req, res) => {
@@ -450,62 +534,17 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
         { dbPath: tmpDb, lsAddress: `127.0.0.1:${lsPort}`, csrfToken: "csrf-ok" }
       );
       assert.equal(newOut.terminationBehavior, "terminate");
-      assert.match(newOut.injectSteps[0].systemMessage.metadata.user_markdown, /conversation:\/\/zero-tok-relay-42/);
+      assert.match(newOut.injectSteps[0].errorMessage.userMessage, /conversation:\/\/zero-tok-relay-42/);
     } finally {
       mockLs.close();
     }
 
-    // 4) Does not re-trigger when invocationNum > 1
-    const skipped = await handleSlashCommand(
-      { conversationId: cid, transcriptPath: tmpTranscript, invocationNum: 2, lastUserInput: "/nooa-context compact" },
-      { dbPath: tmpDb }
+    // 4) Still intercepts when cumulative invocationNum > 1 (multi-turn conversations)
+    const multiTurn = await handleSlashCommand(
+      { conversationId: cid, transcriptPath: tmpTranscript, invocationNum: 15, lastUserInput: "/nc compact" },
+      { dbPath: tmpDb, copyToClipboard: () => false }
     );
-    assert.equal(skipped, null);
-  });
-
-  it("emits zero-token PostInvocation inline status bar only above thresholds with cooldown dedup", () => {
-    const cid = "hook-post-bar-conv";
-    const statePath = path.join(tmpDir, "post-bar-state.json");
-    const baseMs = Date.parse("2026-12-06T03:00:00.000Z");
-
-    // Healthy low context -> silent
-    writeTrajectory([{ uncached: 40000, cacheRead: 10000, createdAt: new Date(baseMs).toISOString() }]);
-    const low = evaluatePostInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, statePath, nowMs: baseMs + 5000 }
-    );
-    assert.deepEqual(low, {});
-
-    // Crosses envelope -> emits 1-line user_markdown with empty systemMessage (0 tokens to model)
-    writeTrajectory([
-      { uncached: 20000, cacheRead: 0, createdAt: new Date(baseMs).toISOString() },
-      { uncached: 40000, cacheRead: 320000, createdAt: new Date(baseMs + 10000).toISOString() }
-    ]);
-    const high1 = evaluatePostInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, statePath, envelopeTokens: 350000, cooldownTurns: 4, nowMs: baseMs + 15000 }
-    );
-    assert.equal(high1.terminationBehavior, undefined);
-    assert.equal(high1.injectSteps?.length, 1);
-    assert.equal(high1.injectSteps[0].systemMessage.systemMessage, "");
-    assert.match(high1.injectSteps[0].systemMessage.metadata.user_markdown, /sidecar:\/\/nooa-context\/telemetry\//);
-    assert.match(high1.injectSteps[0].systemMessage.metadata.user_markdown, /\/nc new/);
-
-    // Immediate repeat within cooldown -> silent (no mid-turn spam)
-    const high2 = evaluatePostInvocation(
-      { conversationId: cid, transcriptPath: tmpTranscript },
-      { dbPath: tmpDb, statePath, envelopeTokens: 350000, cooldownTurns: 4, nowMs: baseMs + 20000 }
-    );
-    assert.deepEqual(high2, {});
-
-    // Subprocess fails open on malformed stdin
-    const postHookPath = path.join(PLUGIN_DIR, "hooks", "post-invocation.mjs");
-    const bad = spawnSync("node", [postHookPath], {
-      input: "{not-json",
-      env: { ...process.env, NOOA_CTX_DB_PATH: tmpDb },
-      encoding: "utf8"
-    });
-    assert.equal(bad.status, 0);
-    assert.deepEqual(JSON.parse(bad.stdout.trim()), {});
+    assert.equal(multiTurn.terminationBehavior, "terminate");
+    assert.match(multiTurn.injectSteps[0].errorMessage.userMessage, /\/compact /);
   });
 });
