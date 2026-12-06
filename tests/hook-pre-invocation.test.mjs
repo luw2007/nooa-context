@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { evaluatePreInvocation } from "../hooks/pre-invocation.mjs";
+import { evaluatePreInvocation, handleSlashCommand, parseNooaSlashCommand } from "../hooks/pre-invocation.mjs";
 import { saveNooaConfig } from "../lib/config.mjs";
+import { NooaContextStore } from "../lib/store.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const HOOK_PATH = path.join(PLUGIN_DIR, "hooks", "pre-invocation.mjs");
@@ -359,5 +361,91 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       { dbPath: tmpDb, ttlSeconds: 300, cooldownTurns: 1, maxRetries: 1, nowMs: baseMs + 409000 }
     );
     assert.deepEqual(cold3, {});
+  });
+
+  it("intercepts /nooa-context new|compact|export at zero tokens via PreInvocation", async () => {
+    assert.deepEqual(parseNooaSlashCommand("<USER_REQUEST>\n/nooa-context compact\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>"), {
+      command: "compact",
+      args: ""
+    });
+    assert.deepEqual(parseNooaSlashCommand("[/nooa-context](slashCommand;nooa-context) relay next phase"), {
+      command: "new",
+      args: "next phase"
+    });
+    assert.deepEqual(parseNooaSlashCommand("/nooa-context export"), { command: "export", args: "" });
+    assert.equal(parseNooaSlashCommand("请帮我修改 /nooa-context new 的逻辑"), null);
+
+    const cid = "hook-slash-conv";
+    const store = new NooaContextStore(tmpDb);
+    store.upsertArchive({ conversationId: cid, tag: "phase-1", summary: "Completed auth refactor" });
+    store.close();
+
+    writeTrajectory([{ uncached: 42000, cacheRead: 18000, createdAt: "2026-12-06T02:00:00.000Z" }]);
+
+    // 1) /nooa-context compact via subprocess
+    const compactRun = invokeHook({
+      conversationId: cid,
+      transcriptPath: tmpTranscript,
+      invocationNum: 1,
+      lastUserInput: "<USER_REQUEST>\n/nooa-context compact\n</USER_REQUEST>"
+    });
+    assert.equal(compactRun.status, 0);
+    const compactOut = JSON.parse(compactRun.stdout.trim());
+    assert.equal(compactOut.terminationBehavior, "terminate");
+    assert.equal(compactOut.injectSteps[0].systemMessage.systemMessage, "");
+    assert.match(compactOut.injectSteps[0].systemMessage.metadata.user_markdown, /\/compact .*phase-1/);
+
+    // 2) /nooa-context export writes scratch file and terminates
+    const exportDir = path.join(tmpDir, "export-art");
+    const exportOut = await handleSlashCommand(
+      {
+        conversationId: cid,
+        transcriptPath: tmpTranscript,
+        artifactDirectoryPath: exportDir,
+        invocationNum: 1,
+        lastUserInput: "/nooa-context export"
+      },
+      { dbPath: tmpDb }
+    );
+    assert.equal(exportOut.terminationBehavior, "terminate");
+    const exportedFile = path.join(exportDir, "scratch", "nooa-context-export.md");
+    assert.ok(fs.existsSync(exportedFile));
+    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /nooa-context-export\.md/);
+    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /Completed auth refactor/);
+
+    // 3) /nooa-context new relays via mock ConversationService at 0 tokens
+    const mockLs = http.createServer((req, res) => {
+      if (req.method === "POST" && req.url === "/product.v1.ConversationService/CreateConversation") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ conversation: { id: "zero-tok-relay-42" } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
+    try {
+      const lsPort = mockLs.address().port;
+      const newOut = await handleSlashCommand(
+        {
+          conversationId: cid,
+          transcriptPath: tmpTranscript,
+          invocationNum: 1,
+          lastUserInput: "/nooa-context new"
+        },
+        { dbPath: tmpDb, lsAddress: `127.0.0.1:${lsPort}`, csrfToken: "csrf-ok" }
+      );
+      assert.equal(newOut.terminationBehavior, "terminate");
+      assert.match(newOut.injectSteps[0].systemMessage.metadata.user_markdown, /conversation:\/\/zero-tok-relay-42/);
+    } finally {
+      mockLs.close();
+    }
+
+    // 4) Does not re-trigger when invocationNum > 1
+    const skipped = await handleSlashCommand(
+      { conversationId: cid, transcriptPath: tmpTranscript, invocationNum: 2, lastUserInput: "/nooa-context compact" },
+      { dbPath: tmpDb }
+    );
+    assert.equal(skipped, null);
   });
 });

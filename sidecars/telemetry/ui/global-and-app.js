@@ -403,7 +403,7 @@ document.getElementById("settings-modal-backdrop").addEventListener("click", (e)
 function bindCollapsibleContainers(rootEl) {
   if (!rootEl) return;
   rootEl.addEventListener("click", (e) => {
-    if (e.target.closest(".tab-bar, .tab-bar-4, .env-preset-btn, .chart-track-bar")) return;
+    if (e.target.closest(".tab-bar, .tab-bar-4, .env-preset-btn")) return;
     const headEl = e.target.closest("[data-card-head]");
     if (headEl) {
       const cid = headEl.getAttribute("data-card-head");

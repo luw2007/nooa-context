@@ -9,7 +9,7 @@ description: Cache-safe model-driven context management for Antigravity IDE (ins
 
 ## Slash Subcommands (`/nooa-context <command>`)
 
-When invoked via `/nooa-context <command>` (case-insensitive), execute the matching action immediately without requiring the user to open the Sidecar UI. Pass the current `conversation_id` and `artifact_dir` (when available) to every MCP tool call.
+When invoked via `/nooa-context <command>` (case-insensitive), `hooks/pre-invocation.mjs` intercepts `new` (alias `relay`), `compact`, and `export` locally at **0 tokens / 0 reads** before calling the model. If the hook is disabled or bypassed, execute the matching action below using the current `conversation_id` and `artifact_dir`:
 
 1. **`/nooa-context new`** *(alias: `relay`)* — **Start a clean new conversation** (mirrors the Sidecar UI "新开对话 / Relay" button):
    - Call `nooa_checkpoint` with `relay: true`, `conversation_id`, `artifact_dir` (if available), and accurate current-session `goal`, `verified_invariants`, `ruled_out`, `changed_files`, and `next_action` (all historical `nooa_archive` milestones are auto-merged).

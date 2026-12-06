@@ -1,11 +1,14 @@
 /* Multi-model UI: scoped additions leave single-model cards untouched. */
-.chart-head-left { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
-.chart-track-bar { display:inline-flex; align-items:center; gap:4px; }
+.chart-legend-row {
+  display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; margin-bottom:5px;
+}
+.chart-legend-row .legend { margin-bottom:0; gap:4px; }
+.chart-track-bar { display:inline-flex; align-items:center; gap:4px; margin-left:auto; }
 .track-tag {
-  display:inline-flex; align-items:center; gap:4px;
-  border:1px solid var(--nc-border); border-radius:999px; padding:1px 7px;
+  display:inline-flex; align-items:center; gap:3px;
+  border:1px solid var(--nc-border); border-radius:4px; padding:1px 6px;
   background:var(--nc-surface-2); color:var(--nc-text);
-  font-size:10px; line-height:1.45; cursor:pointer;
+  font:inherit; font-size:10px; line-height:1.4; cursor:pointer;
   transition:opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 .track-tag .dot { width:6px; height:6px; }
@@ -22,6 +25,15 @@
 .track-tag-exec.active .track-tag-pct { color:var(--nc-purple); }
 .track-tag.dimmed { opacity:0.42; }
 .track-tag:focus-visible { outline:2px solid var(--nc-cyan); outline-offset:2px; }
+.hero-micro-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; }
+.hero-micro-grid .micro-box { padding:5px 4px; }
+.hero-micro-grid .micro-k, .hero-micro-grid .micro-v { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@container (min-width: 480px) {
+  .hero-side-col .hero-micro-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
+}
+@media (max-width: 400px) {
+  .hero-micro-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
 .role-badge, .switch-badge {
   display:inline-block; vertical-align:middle; max-width:100%; box-sizing:border-box;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px;

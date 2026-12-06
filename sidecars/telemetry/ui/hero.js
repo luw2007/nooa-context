@@ -455,6 +455,23 @@ function renderHero() {
     envelope_notice: t("已超提醒线", "Over Notice")
   };
   const displayRegimeLabel = plainStatusMap[effectiveRegimeKey] || effectiveRegimeLabel;
+  const warmHitVal = Number(s.warmCacheHitPct) > 0 ? Number(s.warmCacheHitPct) : (Number(s.sessionCacheHitPct) || 0);
+  const warmHitColor = warmHitVal >= curHitWatermark
+    ? "var(--nc-green)"
+    : (warmHitVal >= 60 ? "var(--nc-amber)" : ((s.totalTurns || 0) >= 2 ? "var(--nc-red)" : "var(--nc-muted)"));
+  const warmHitTip = isOrchestrator
+    ? (() => {
+        const planTr = tracks.find((tr) => tr.role === "planner");
+        const execTr = tracks.find((tr) => tr.role === "executor");
+        const parts = [`${t("稳态命中", "Warm hit")} ${warmHitVal}%`, `${t("全程", "All")} ${s.sessionCacheHitPct ?? 0}%`];
+        if (planTr) parts.push(`Plan ${planTr.warmHitPct ?? "--"}%`);
+        if (execTr) parts.push(`Exec ${execTr.warmHitPct ?? "--"}%`);
+        return parts.join(" · ");
+      })()
+    : t(
+        `稳态命中 ${warmHitVal}% · 全程 ${s.sessionCacheHitPct ?? 0}% · 累计复用 ${fmtK(s.totalCacheReadTokens || 0)}`,
+        `Warm hit ${warmHitVal}% · All ${s.sessionCacheHitPct ?? 0}% · Reused ${fmtK(s.totalCacheReadTokens || 0)}`
+      );
   const missTotal = Number(s.totalMissTokens) || 0;
   const missColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "var(--nc-text)");
   const missSubColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "inherit");
@@ -508,7 +525,11 @@ function renderHero() {
           </div>
         </div>
         <div class="hero-side-col">
-          <div class="micro-grid">
+          <div class="micro-grid hero-micro-grid">
+            <div class="micro-box" title="${esc(warmHitTip)}">
+              <div class="micro-k">${t("缓存命中率", "Cache Hit")}</div>
+              <div class="micro-v" style="color:${warmHitColor}">${esc(warmHitVal)}%</div>
+            </div>
             <div class="micro-box" title="${esc(missTip)}">
               <div class="micro-k">${t("累计 Miss", "Miss")}</div>
               <div class="micro-v" style="color:${missColor}">${esc(fmtK(missTotal))}</div>

@@ -64,22 +64,22 @@
 
       <div class="card" id="chart-card" data-card-id="chart-card">
         <div class="section-head card-head-clickable" id="chart-card-head" data-card-head="chart-card">
-          <div class="chart-head-left">
-            <span class="section-title" id="chart-card-title">上下文与缓存趋势</span>
-            <div id="chart-track-bar" class="chart-track-bar hidden"></div>
-          </div>
+          <span class="section-title" id="chart-card-title">上下文与缓存趋势</span>
           <div style="display:flex;align-items:center;gap:6px;">
             <span class="hero-sub mono" id="chart-head-hint"></span>
             <button id="toggle-chart-btn" class="chart-toggle-btn" type="button" aria-expanded="true" aria-label="收起"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
           </div>
         </div>
         <div id="chart-body" class="card-body-wrap" data-card-body="chart-card">
-          <div class="legend" id="session-chart-legend">
-            <button type="button" class="legend-item" data-series="cached" aria-pressed="true"><i class="dot" style="background:var(--nc-green)"></i>热缓存</button>
-            <button type="button" class="legend-item" data-series="miss" aria-pressed="true"><i class="dot" style="background:var(--nc-amber)"></i>未命中</button>
-            <button type="button" class="legend-item" data-series="hit" aria-pressed="true"><i class="dot" style="background:var(--nc-cyan)"></i>命中率</button>
-            <button type="button" class="legend-item" data-series="break" aria-pressed="true"><i class="dot" style="background:var(--nc-red)"></i>中断</button>
-            <button type="button" class="legend-item" data-series="compact" aria-pressed="true"><i class="dot" style="background:var(--nc-purple)"></i>压缩</button>
+          <div class="chart-legend-row">
+            <div class="legend" id="session-chart-legend">
+              <button type="button" class="legend-item" data-series="cached" aria-pressed="true"><i class="dot" style="background:var(--nc-green)"></i>热缓存</button>
+              <button type="button" class="legend-item" data-series="miss" aria-pressed="true"><i class="dot" style="background:var(--nc-amber)"></i>未命中</button>
+              <button type="button" class="legend-item" data-series="hit" aria-pressed="true"><i class="dot" style="background:var(--nc-cyan)"></i>命中率</button>
+              <button type="button" class="legend-item" data-series="break" aria-pressed="true"><i class="dot" style="background:var(--nc-red)"></i>中断</button>
+              <button type="button" class="legend-item" data-series="compact" aria-pressed="true"><i class="dot" style="background:var(--nc-purple)"></i>压缩</button>
+            </div>
+            <div id="chart-track-bar" class="chart-track-bar hidden"></div>
           </div>
           <div id="chart-wrap"></div>
         </div>

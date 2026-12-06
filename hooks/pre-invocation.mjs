@@ -8,8 +8,240 @@ import {
   buildSessionTelemetry
 } from "../lib/breakdown.mjs";
 import { loadNooaConfig } from "../lib/config.mjs";
+import { formatRelayTitle, resolveRelayScope } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
 import { resolveTranscriptPath } from "../lib/transcript.mjs";
+
+function buildZeroTokenUserMarkdown(markdown) {
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: "",
+          metadata: {
+            user_markdown: markdown
+          }
+        }
+      }
+    ],
+    terminationBehavior: "terminate"
+  };
+}
+
+export function parseNooaSlashCommand(lastUserInput) {
+  if (typeof lastUserInput !== "string" || !lastUserInput.trim()) return null;
+  let text = lastUserInput.trim();
+  const reqMatch = text.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  if (reqMatch) {
+    text = reqMatch[1].trim();
+  }
+  // Normalize markdown slash-command wrapper e.g. [/nooa-context](slashCommand;nooa-context)
+  text = text.replace(/^\[(\/nooa-context)\]\([^)]*\)/i, "$1").trim();
+  const cmdMatch = text.match(/^\/nooa-context(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
+  if (!cmdMatch) return null;
+  const rawSub = cmdMatch[1].toLowerCase();
+  return {
+    command: rawSub === "relay" ? "new" : rawSub,
+    args: (cmdMatch[2] || "").trim()
+  };
+}
+
+function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, markdown }) {
+  if (typeof artifactDirectoryPath === "string" && artifactDirectoryPath.trim()) {
+    try {
+      const scratchDir = path.join(artifactDirectoryPath.trim(), "scratch");
+      fs.mkdirSync(scratchDir, { recursive: true });
+      const outPath = path.join(scratchDir, "nooa-context-export.md");
+      fs.writeFileSync(outPath, markdown + "\n", "utf8");
+      return outPath;
+    } catch {}
+  }
+  const effectiveDb = dbPath || getDefaultDbPath();
+  if (!effectiveDb || effectiveDb === ":memory:") return null;
+  try {
+    const recoveryDir = path.join(path.dirname(effectiveDb), "recovery");
+    const safeCid = String(conversationId || "default").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const outPath = path.join(recoveryDir, `${safeCid}.md`);
+    fs.mkdirSync(recoveryDir, { recursive: true });
+    fs.writeFileSync(outPath, markdown + "\n", "utf8");
+    return outPath;
+  } catch {
+    return null;
+  }
+}
+
+function buildCompactInstruction(archives, duplicateReads) {
+  const archTagsStr = archives.map((a) => a.tag).slice(0, 4).join(", ") || "无";
+  const dupNames = (duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
+  return dupNames
+    ? `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
+    : `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
+}
+
+export async function handleSlashCommand(payload = {}, options = {}) {
+  const invNum = payload.invocationNum;
+  if (Number.isFinite(invNum) && invNum > 1) {
+    return null;
+  }
+  const parsed = parseNooaSlashCommand(payload.lastUserInput);
+  if (!parsed) return null;
+
+  const dbPath = options.dbPath ?? getDefaultDbPath();
+  const conversationId =
+    (typeof payload.conversationId === "string" && payload.conversationId.trim()) ||
+    process.env.ANTIGRAVITY_CONVERSATION_ID ||
+    process.env.CONVERSATION_ID ||
+    "default";
+  const resolvedPath = resolveTranscriptPath({
+    transcriptPath: payload.transcriptPath,
+    conversationId
+  });
+  const cfg = loadNooaConfig({ dbPath, configPath: options.configPath, conversationId });
+  const store = options.store || new NooaContextStore(dbPath);
+  const ownsStore = !options.store;
+
+  try {
+    const signalState = store.getSignalState(conversationId);
+    const telemetry = resolvedPath
+      ? buildSessionTelemetry(resolvedPath, { config: cfg, signalState })
+      : { found: false, turns: [], summary: { activeContextTokens: 0, variableTokens: 0 } };
+    const activeTokens = telemetry.found ? telemetry.summary.activeContextTokens : 0;
+    const variableTokens = telemetry.found ? telemetry.summary.variableTokens : 0;
+    const archives = store.listArchivesAsc(conversationId);
+    const latestCheckpoint = store.getLatestCheckpoint(conversationId);
+
+    if (parsed.command === "compact") {
+      let duplicateReads = [];
+      if (resolvedPath && telemetry.found && telemetry.turns.length > 0) {
+        const lastTurn = telemetry.turns[telemetry.turns.length - 1];
+        const breakdown = buildRequestBreakdown(resolvedPath, lastTurn?.turnIndex, { config: cfg });
+        duplicateReads = breakdown?.diagnostics?.duplicateReads || [];
+      }
+      const compactCmd = buildCompactInstruction(archives, duplicateReads);
+      const md = [
+        `### NOOA Context Compact（0 Token · 活跃上下文 ${formatK(activeTokens)} · 已合并归档 ${archives.length} 条）`,
+        ``,
+        `因 \`/compact\` 为宿主内建用户斜杠命令，请直接复制下方指令发送（或点击 [/compact](slashCommand;compact)）：`,
+        ``,
+        "```text",
+        compactCmd,
+        "```"
+      ].join("\n");
+      return buildZeroTokenUserMarkdown(md);
+    }
+
+    const packMarkdown = buildRecoveryPackMarkdown({
+      conversationId,
+      transcriptPath: resolvedPath,
+      archives,
+      latestCheckpoint,
+      activeTokens,
+      reason: `Zero-token /nooa-context ${parsed.command}`
+    });
+
+    if (parsed.command === "export") {
+      const exportPath = writeExportMarkdown({
+        artifactDirectoryPath: payload.artifactDirectoryPath,
+        dbPath,
+        conversationId,
+        markdown: packMarkdown
+      });
+      const md = [
+        `### NOOA Context 导出完成（0 Token · 已合并 ${archives.length} 条归档）`,
+        exportPath ? `- **文件**：[${path.basename(exportPath)}](file://${exportPath})` : `- **状态**：本地生成（未写入文件）`,
+        ``,
+        `~~~~markdown`,
+        packMarkdown,
+        `~~~~`
+      ].join("\n");
+      return buildZeroTokenUserMarkdown(md);
+    }
+
+    // parsed.command === "new"
+    const lsAddress = options.lsAddress ?? process.env.ANTIGRAVITY_LS_ADDRESS;
+    const csrfToken = options.csrfToken ?? process.env.ANTIGRAVITY_CSRF_TOKEN;
+    if (lsAddress && csrfToken) {
+      const scope = await resolveRelayScope(lsAddress, csrfToken, conversationId);
+      const reqBody = {
+        title: formatRelayTitle(scope.title, parsed.args || ""),
+        tags: ["nooa-context-relay"],
+        prompt: [{ text: packMarkdown }]
+      };
+      if (scope.projectId) {
+        reqBody.projectId = scope.projectId;
+        if (scope.environmentId) {
+          reqBody.environmentId = scope.environmentId;
+        }
+      }
+      try {
+        const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/CreateConversation`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-antigravity-csrf-token": csrfToken
+          },
+          body: JSON.stringify(reqBody),
+          signal: AbortSignal.timeout(3500)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const newId = data?.conversation?.id || null;
+          if (newId) {
+            try {
+              store.saveCheckpoint({
+                conversationId,
+                goal: `Zero-Token Relay (${archives.length} LSM archives merged)`,
+                payload: {
+                  goal: `Zero-Token Relay from ${conversationId}`,
+                  archive_tags: archives.map((a) => a.tag),
+                  next_action: "Continue seamlessly from the LSM recovery pack in the new relay conversation."
+                },
+                relayConversationId: newId
+              });
+              store.recordSignalAck(conversationId, variableTokens);
+            } catch {}
+            const md = [
+              `### NOOA Context 已新开对话（0 Token · 已合并 ${archives.length} 条归档）`,
+              ``,
+              `- **新对话**：[打开新对话 (${newId.slice(0, 8)})](conversation://${newId})`,
+              `- **源会话**：\`${conversationId.slice(0, 8)}\`（活跃上下文 ${formatK(activeTokens)}）`
+            ].join("\n");
+            return buildZeroTokenUserMarkdown(md);
+          }
+        }
+      } catch {}
+    }
+
+    const fallbackPath = writeExportMarkdown({
+      artifactDirectoryPath: payload.artifactDirectoryPath,
+      dbPath,
+      conversationId,
+      markdown: packMarkdown
+    });
+    const reason =
+      !lsAddress || !csrfToken
+        ? "当前 Hook 环境未注入 `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN`"
+        : "调用 `ConversationService/CreateConversation` 失败";
+    const md = [
+      `### NOOA Context 新开对话已回退为本地交接包（0 Token）`,
+      `- **原因**：${reason}`,
+      fallbackPath ? `- **已保存文件**：[${path.basename(fallbackPath)}](file://${fallbackPath})` : "",
+      `- 可直接复制下方交接包到新对话，或在 Sidecar 面板点击「新开对话」：`,
+      ``,
+      `~~~~markdown`,
+      packMarkdown,
+      `~~~~`
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return buildZeroTokenUserMarkdown(md);
+  } finally {
+    if (ownsStore) {
+      store.close();
+    }
+  }
+}
 
 function formatK(tokens) {
   return `${(tokens / 1000).toFixed(1)}K`;
@@ -272,6 +504,11 @@ async function main() {
       process.stdout.write("{}\n");
       return;
     }
+  }
+  const slashResult = await handleSlashCommand(payload);
+  if (slashResult) {
+    process.stdout.write(`${JSON.stringify(slashResult)}\n`);
+    return;
   }
   const output = evaluatePreInvocation(payload);
   process.stdout.write(`${JSON.stringify(output)}\n`);
