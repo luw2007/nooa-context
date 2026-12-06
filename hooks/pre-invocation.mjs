@@ -49,8 +49,8 @@ export function parseNooaSlashCommand(lastUserInput) {
   if (reqMatch) {
     text = reqMatch[1].trim();
   }
-  // Normalize markdown slash-command wrapper e.g. [/nooa-context](slashCommand;nooa-context)
-  text = text.replace(/^\[(\/(?:nooa-context|nc))\]\([^)]*\)/i, "$1").trim();
+  // Normalize markdown slash-command wrapper e.g. [nooa-context](slashCommand;nooa-context) or [/nooa-context](...)
+  text = text.replace(/^\[\/?(nooa-context|nc)\]\([^)]*\)/i, "/$1").trim();
   const cmdMatch = text.match(/^\/(?:nooa-context|nc)(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
   if (!cmdMatch) return null;
   const rawSub = cmdMatch[1].toLowerCase();

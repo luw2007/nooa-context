@@ -458,6 +458,15 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       command: "new",
       args: "next phase"
     });
+    assert.deepEqual(parseNooaSlashCommand("[nooa-context](slashCommand;nooa-context) compact"), {
+      command: "compact",
+      args: ""
+    });
+    assert.deepEqual(parseNooaSlashCommand("[nooa-context](slashCommand;nooa-context) export"), {
+      command: "export",
+      args: ""
+    });
+    assert.equal(parseNooaSlashCommand("[other-skill](slashCommand;other-skill) compact"), null);
     assert.deepEqual(parseNooaSlashCommand("/nooa-context export"), { command: "export", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc new"), { command: "new", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc compact"), { command: "compact", args: "" });
