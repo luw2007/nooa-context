@@ -30,9 +30,12 @@ function renderGlobalView() {
   const baseHitDisplay = baseHit !== null ? `${baseHit}%` : t("无样本", "N/A");
   const baseHitWidth = baseHit !== null ? Math.min(100, baseHit) : 0;
 
-  const globalHitWm = Number(state.globalConfig?.cacheHitWatermarkPct || state.session?.thresholds?.cacheHitWatermarkPct || 90);
+  const globalCfg = state.globalConfig || state.session?.thresholds || {};
+  const globalEnvTok = Number(globalCfg.envelopeTokens ?? 350000);
+  const globalHitWm = Number(globalCfg.cacheHitWatermarkPct || 90);
   const globalHitColor = hitRateColor(roi.governedWarmHitPct, globalHitWm, { zeroIsMuted: (ex.governedSessions || 0) === 0 });
-  const alertCount = (g.sessions || []).filter((s) => (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2).length;
+  const isOverNotice = (s) => s.tier >= 2 || (globalEnvTok > 0 && s.peakActiveTokens >= globalEnvTok);
+  const alertCount = (g.sessions || []).filter((s) => (s.warmHitPct > 0 && s.warmHitPct < 60) || isOverNotice(s)).length;
   const alertColor = alertCount === 0 ? "var(--nc-green)" : (alertCount <= 2 ? "var(--nc-amber)" : (alertCount <= 4 ? "var(--nc-orange)" : "var(--nc-red)"));
 
   document.getElementById("global-roi-card").innerHTML = `
@@ -87,7 +90,14 @@ function renderGlobalChart(items) {
 
   const W = 380, H = 140, padL = 34, padR = 28, padT = 10, padB = 18;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const peak = Math.max(165000, ...items.map((s) => s.peakActiveTokens));
+  const cfg = state.globalConfig || state.session?.thresholds || {};
+  const floorTok = Number(cfg.minActiveTokens ?? 250000);
+  const envTok = Number(cfg.envelopeTokens ?? 350000);
+  const peak = Math.max(
+    envTok > 0 ? envTok * 1.05 : 260000,
+    floorTok > 0 ? floorTok * 1.05 : 165000,
+    ...items.map((s) => s.peakActiveTokens)
+  );
   const stepW = plotW / items.length;
   const barW = Math.max(6, Math.min(20, stepW * 0.56));
   const yTok = (v) => padT + plotH - (Math.max(0, v) / peak) * plotH;
@@ -99,7 +109,8 @@ function renderGlobalChart(items) {
     const x = (cx - barW / 2).toFixed(1);
     const y = yTok(s.peakActiveTokens).toFixed(1);
     const h = Math.max(2, padT + plotH - Number(y)).toFixed(1);
-    const fill = s.tier >= 2 ? pal.amber : pal.cyan;
+    const overEnv = s.tier >= 2 || (envTok > 0 && s.peakActiveTokens >= envTok);
+    const fill = overEnv ? pal.amber : pal.cyan;
     return `<rect class="sess-bar" data-cid="${esc(s.conversationId)}" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${h}" rx="2" fill="${fill}" fill-opacity="0.82"><title>${esc(s.title)} · ${t("峰值", "Peak")} ${s.peakActiveTokens.toLocaleString()} · ${t("命中", "Hit")} ${s.warmHitPct}%</title></rect>`;
   }).join("");
 
@@ -114,8 +125,12 @@ function renderGlobalChart(items) {
     return `<circle cx="${cx}" cy="${cy}" r="2.4" fill="${pal.green}" />`;
   }).join("");
 
-  const y90 = yTok(90000).toFixed(1);
-  const y145 = yTok(145000).toFixed(1);
+  const floorLine = floorTok > 0 && floorTok <= peak
+    ? `<line x1="${padL}" y1="${yTok(floorTok).toFixed(1)}" x2="${W - padR}" y2="${yTok(floorTok).toFixed(1)}" stroke="${pal.cyan}" stroke-dasharray="3 3" stroke-opacity="0.45" />`
+    : "";
+  const envLine = envTok > 0 && envTok <= peak
+    ? `<line x1="${padL}" y1="${yTok(envTok).toFixed(1)}" x2="${W - padR}" y2="${yTok(envTok).toFixed(1)}" stroke="${pal.amber}" stroke-dasharray="3 3" stroke-opacity="0.45" />`
+    : "";
 
   wrap.innerHTML = `
     <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
@@ -124,8 +139,8 @@ function renderGlobalChart(items) {
       <text x="${padL - 3}" y="${padT + 7}" fill="${pal.muted}" font-size="8.5" text-anchor="end">${fmtK(Math.round(peak))}</text>
       <text x="${padL - 3}" y="${padT + plotH}" fill="${pal.muted}" font-size="8.5" text-anchor="end">0</text>
       <text x="${W - padR + 3}" y="${padT + 7}" fill="${pal.green}" font-size="8.5">100%</text>
-      <line x1="${padL}" y1="${y90}" x2="${W - padR}" y2="${y90}" stroke="${pal.cyan}" stroke-dasharray="3 3" stroke-opacity="0.45" />
-      <line x1="${padL}" y1="${y145}" x2="${W - padR}" y2="${y145}" stroke="${pal.amber}" stroke-dasharray="3 3" stroke-opacity="0.45" />
+      ${floorLine}
+      ${envLine}
       ${bars}
       <polyline points="${hitPts}" fill="none" stroke="${pal.green}" stroke-width="1.5" />
       ${hitDots}
@@ -152,15 +167,18 @@ function renderGlobalDetail() {
   });
 
   if (state.globalTab === "sessions") {
+    const sessCfg = state.globalConfig || state.session?.thresholds || {};
+    const sessEnvTok = Number(sessCfg.envelopeTokens ?? 350000);
+    const isSessOver = (s) => s.tier >= 2 || (sessEnvTok > 0 && s.peakActiveTokens >= sessEnvTok);
     const sortedSessions = [...g.sessions].sort((a, b) => {
-      const aAlert = (a.warmHitPct > 0 && a.warmHitPct < 60) || a.tier >= 2 ? 1 : 0;
-      const bAlert = (b.warmHitPct > 0 && b.warmHitPct < 60) || b.tier >= 2 ? 1 : 0;
+      const aAlert = (a.warmHitPct > 0 && a.warmHitPct < 60) || isSessOver(a) ? 1 : 0;
+      const bAlert = (b.warmHitPct > 0 && b.warmHitPct < 60) || isSessOver(b) ? 1 : 0;
       if (aAlert !== bAlert) return bAlert - aAlert;
       return (Number(b.totalMissTokens) || 0) - (Number(a.totalMissTokens) || 0);
     });
     body.innerHTML = sortedSessions.length > 0
       ? sortedSessions.map((s) => {
-          const needsAlert = (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2;
+          const needsAlert = (s.warmHitPct > 0 && s.warmHitPct < 60) || isSessOver(s);
           const missTok = Number(s.totalMissTokens) || 0;
           const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
           const wm = Number(state.globalConfig?.cacheHitWatermarkPct || state.session?.thresholds?.cacheHitWatermarkPct || 90);
@@ -292,10 +310,7 @@ function renderGlobalDetail() {
         openStaticTextModal({
           title: `Checkpoint #${cp.id} · ${cp.conversationId.slice(0, 8)}`,
           meta: `${cp.relayConversationId ? `Relay -> ${cp.relayConversationId.slice(0, 8)}` : "Local"} · ${cp.createdAt}`,
-          fullText: [
-            `[Goal]\n${cp.goal || ""}`,
-            cp.nextAction ? `[Next Action]\n${cp.nextAction}` : ""
-          ].filter(Boolean).join("\n\n")
+          fullText: formatCheckpointModalText(cp)
         });
       });
     });
@@ -329,7 +344,12 @@ async function loadGlobal() {
     roiCard.innerHTML = `<div class="empty">${t("正在汇总本地会话与 NOOA 数据库...", "Aggregating local sessions and NOOA DB...")}</div>`;
   }
   try {
-    state.globalData = await fetchJson("/api/global");
+    const [globalRes, cfgRes] = await Promise.all([
+      fetchJson("/api/global"),
+      state.globalConfig ? Promise.resolve(state.globalConfig) : fetchJson("/api/config").catch(() => null)
+    ]);
+    if (cfgRes) state.globalConfig = cfgRes;
+    state.globalData = globalRes;
     renderGlobalView();
   } catch (err) {
     roiCard.innerHTML = `
@@ -339,8 +359,6 @@ async function loadGlobal() {
         <div style="margin-top:8px;"><button id="global-retry-btn">${t("重试加载", "Retry")}</button></div>
       </div>
     `;
-    const execCard = document.getElementById("global-exec-card");
-    if (execCard) execCard.innerHTML = "";
     document.getElementById("global-chart-wrap").innerHTML = `<div class="empty">${t("等待 /api/global 数据", "Waiting for /api/global")}</div>`;
     document.getElementById("global-detail-body").innerHTML = `<div class="empty">${t("暂无明细", "No details")}</div>`;
     const retryBtn = document.getElementById("global-retry-btn");

@@ -10,7 +10,6 @@ function renderHero() {
     ttlSeconds: 300,
     ttftCliff: 150000
   };
-  const sig = nooa.signalState || {};
   const diag = state.request?.diagnostics;
   const active = s.activeContextTokens || 0;
   const envTok = Number(thresholds.envelopeTokens) || 0;
@@ -32,12 +31,6 @@ function renderHero() {
     deltaVarTokens: 0,
     envelopeExceeded: false,
     unackedOverEnvelope: false
-  };
-  const be = s.breakEven || {
-    isColdNow: liveColdByTtl,
-    stayCostTokens: 0,
-    kStar: 0,
-    coldSaveFirstTurnTokens: 0
   };
 
   const effectiveColdOpportunity =
@@ -68,40 +61,14 @@ function renderHero() {
   const uncachedW = Math.min(100 - Number(cacheW), (uncached / cap) * 100).toFixed(1);
   const ttftPos = Math.min(96, (150000 / cap) * 100).toFixed(1);
   const envPos = envTok > 0 ? Math.min(98, (envTok / cap) * 100).toFixed(1) : null;
-
-  const kind = liveColdByTtl ? "cold" : (s.lastTurnStartKind || "cold");
-  const kindCls = kind === "warm" ? "pill-warm" : (kind === "partial" ? "pill-partial" : "pill-cold");
-  const archCount = (nooa.archives || []).length;
-  const cpLabel = nooa.latestCheckpoint ? `CP#${nooa.latestCheckpoint.id}` : t("无CP", "No CP");
   const runway = s.runway || {};
   const burnRate = runway.burnRatePerTurn || 0;
-  const sentCount = sig.totalSignalsSent || 0;
-  const ackedCount = sig.totalSignalsAcked || 0;
-  const compLabel = sentCount > 0 ? `${ackedCount}/${sentCount}` : t("静默", "Idle");
-
-  const coldFirstSave = liveColdByTtl
-    ? Math.max(0, Math.round(active - Math.max(4000, Math.round(active * 0.16))))
-    : (be.coldSaveFirstTurnTokens || 0);
-  const roiCls = effectiveRegimeKey === "envelope_notice"
-    ? "danger"
-    : effectiveColdOpportunity
-      ? "cold"
-      : "win";
-  const roiLeft = effectiveColdOpportunity
-    ? `TTL 已冷 · K*=1 首轮接力立省 ~${fmtK(coldFirstSave)}`
-    : effectiveRegimeKey === "envelope_notice"
-      ? `已超软提醒线 ${fmtK(envTok)}（不强制拦截）· 已备好交接摘要`
-      : `0.1x 热前缀保护 · 压缩需 K*=${be.kStar || 1} 轮回本`;
-  const roiRight = liveColdByTtl
-    ? `续聊全价 ${fmtK(active)}`
-    : `单轮 ${fmtK(be.stayCostTokens || 0)}`;
 
   const cfgObj = nooa.config || {};
   const isPaused = Boolean(cfgObj.paused);
   const staticPrefix = Number(s.staticPrefixTokens) || 0;
   const prefixPb = s.prefixBreakdown || null;
   const staticPrefixPct = active > 0 && staticPrefix > 0 ? Math.min(100, Math.round((staticPrefix / active) * 100)) : 0;
-  const coldRestartCost = staticPrefix > 0 ? Math.round((staticPrefix + 2000) * 0.9) : 0;
   const prefixSplitTip = prefixPb
     ? t(
         `（用户 Rules ~${fmtK(prefixPb.rulesTokens)} + Skills ~${fmtK(prefixPb.skillsTokens)} + 平台/MCP 残差 ~${fmtK(prefixPb.platformResidualTokens)}）`,
@@ -113,7 +80,6 @@ function renderHero() {
   const presetMap = getStrategyPresetMap();
   const presetBadgeLabel = presetMap[activePreset] ? presetMap[activePreset].label : t("自定义", "Custom");
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
-  const heroHintText = `${fmtK(active)} · Hit ${liveColdByTtl ? 0 : (s.lastTurnCacheHitPct ?? 0)}% · ${effectiveRegimeLabel}`;
 
   const isOrchestrator = s.sessionMode === "orchestrator";
   const tracks = s.tracks || [];
@@ -230,19 +196,6 @@ function renderHero() {
     jumpBtn.addEventListener("click", () => {
       const brk = [...turns].reverse().find((t) => t.isCacheBreak);
       if (brk) selectTurn(brk.turnIndex);
-    });
-  }
-  const optBanner = document.getElementById("opt-banner");
-  if (optBanner) {
-    optBanner.addEventListener("click", () => {
-      if (state.collapsedCards["req-card"]) {
-        state.collapsedCards["req-card"] = false;
-        persistCollapsedCards();
-        syncAllCardStates();
-      }
-      state.activeTab = "diagnose";
-      renderRequestPanel();
-      document.getElementById("req-header").scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   }
   const actionViewPackBtn = document.getElementById("action-view-pack");

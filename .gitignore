@@ -1,9 +1,12 @@
 .DS_Store
+.artideck/
 node_modules/
 *.db
 *.db-shm
 *.db-wal
 settings.json
+ttl-history-cache.json
+slash-dedup.json
 recovery/
 *.log
 .env

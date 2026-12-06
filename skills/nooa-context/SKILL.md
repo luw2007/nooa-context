@@ -9,7 +9,7 @@ description: Cache-safe model-driven context management for Antigravity IDE (ins
 
 ## Slash Subcommands (`/nooa-context <command>`)
 
-When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (case-insensitive), `hooks/pre-invocation.mjs` intercepts `new` (alias `relay`), `compact`, and `export` locally at **0 tokens / 0 reads** before calling the model (and auto-copies `compact` / `export` outputs to the macOS clipboard). If the hook is disabled or bypassed, execute the matching action below using the current `conversation_id` and `artifact_dir`:
+When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (case-insensitive), `hooks/pre-invocation.mjs` intercepts `new` (alias `relay`), `compact`, and `export` locally at **0 tokens / 0 reads** before calling the model (and auto-copies `compact` / `export` outputs to the system clipboard when available). If the hook is disabled or bypassed, execute the matching action below using the current `conversation_id` and `artifact_dir`:
 
 1. **`/nooa-context new`** *(alias: `relay`)* — **Start a clean new conversation** (mirrors the Sidecar UI "新开对话 / Relay" button):
    - Call `nooa_checkpoint` with `relay: true`, `conversation_id`, `artifact_dir` (if available), and accurate current-session `goal`, `verified_invariants`, `ruled_out`, `changed_files`, and `next_action` (all historical `nooa_archive` milestones are auto-merged).
@@ -36,15 +36,18 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 
 ## Configuration Environment Variables (or Sidecar UI Settings)
 
-- `NOOA_CTX_MIN_ACTIVE_TOKENS`: Minimum active context tokens required before `incremental_archive` or `cold_window_piggyback` governance signals can fire (default: `250000`; set `0` to disable floor).
-- `NOOA_CTX_ENVELOPE_TOKENS`: Configurable non-blocking soft reminder line in tokens (default: `350000` for `500K`-class models; set `0` to disable; never hard-blocks).
-- `NOOA_CTX_MODEL_WINDOW`: Nominal model context window in tokens (default: `500000`).
-- `NOOA_CTX_DELTA_VAR_TOKENS`: Incremental variable-context archive cadence (default: `50000`).
+- `NOOA_CTX_MIN_ACTIVE_TOKENS`: Minimum active context tokens required before `cold_window_piggyback` governance signals or live `storm` regime alerts activate (default: `250000`; set `0` to disable floor).
+- `NOOA_CTX_ENVELOPE_TOKENS`: Configurable non-blocking soft reminder line (`envelope_notice`) in tokens (default: `350000` for `500K`-class models; set `0` to disable; never hard-blocks).
+- `NOOA_CTX_MODEL_WINDOW`: Nominal model context window in tokens for breakdown & dot-matrix scaling (default: `500000`).
+- `NOOA_CTX_DELTA_VAR_TOKENS`: Variable-context growth cadence for live `storm` regime diagnostics (default: `50000`).
 - `NOOA_CTX_TOOL_VELOCITY_TOKENS`: 5-turn average tool-output velocity threshold in tokens/turn (default: `12000`; `0` to disable).
 - `NOOA_CTX_DUP_RECLAIM_TOKENS`: Overlapping duplicate `read_file` reclaimable threshold in tokens (default: `8000`; `0` to disable).
 - `NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`: Minimum reclaimable tokens for cold-window piggyback (default: `30000`).
-- `NOOA_CTX_TTL_SECONDS`: Prompt cache TTL threshold in seconds (default: `300`).
+- `NOOA_CTX_TTL_SECONDS`: Set `"auto"` (default: empirical PAV survival estimation per model/family from local transcripts, `300s` fallback) or a positive integer in seconds to force a manual TTL.
 - `NOOA_CTX_COOLDOWN_TURNS`: Silent backoff turns after an unacknowledged signal (default: `8`).
+- `NOOA_CTX_MAX_RETRIES`: Maximum retries per signal episode after cooldown (default: `1`).
+- `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`: Target warm cache hit rate watermark percentage for UI & chart alerts (default: `90`).
+- `NOOA_CTX_PAUSED`: Set `"true"` to mute `PreInvocation` governance signals (default: `false`).
 - `NOOA_CTX_DB_PATH`: Override SQLite database path (default: `$PLUGIN_DATA/nooa-context.db` or `~/.nooa-context/nooa-context.db`).
 
 ## Sidecar Telemetry UI

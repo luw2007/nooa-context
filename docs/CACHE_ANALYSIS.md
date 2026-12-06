@@ -62,7 +62,7 @@ Resetting a bloated `145K` context down to a clean `2K` checkpoint (plus $S = 24
 - **Failure mode**: Only loses if triggered too early ("Context Anxiety").
 
 ### Topology D: Forward Scoped Collapse (`nooa-context`)
-1. Main trajectory remains **100% append-only** until Tier 2 (`145K`).
-2. `PreInvocation` hook stays **silent (`{}`)** on normal turns; it injects at most **1** discrete tail `systemMessage` when crossing `90K` and **1** when crossing `145K`.
-3. Heavy exploration runs inside isolated `invoke_subagent` / `run_workflow` contexts; only distilled summaries + `nooa_archive` tags append to the main tail.
+1. Main trajectory remains **100% append-only** across the active task window (no mid-history pruning or dynamic system-prompt counter mutations).
+2. `PreInvocation` hook stays **silent (`{}`)** below the configurable governance floor (`minActiveTokens`, default `250K`) and during cooldowns; it appends non-blocking tail `<nooa_context_signal>` notices only on TTL-expired cold windows (`cold_window_piggyback`, using dynamic PAV per-model TTL estimation) or configurable soft-envelope crossings (`envelope_notice`, default `350K`).
+3. Heavy exploration runs inside isolated `invoke_subagent` / `run_workflow` contexts; completed milestones persist externally in SQLite FTS5 (`nooa_archive`) and merge automatically on `nooa_checkpoint` or zero-token `/nooa-context` relay.
 4. **Result**: **Zero main-session prefix invalidation (`>=95%` warm hit rate preserved)**, while subagent waste never enters the main trajectory.

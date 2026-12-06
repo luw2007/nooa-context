@@ -486,6 +486,24 @@ function buildCompactCommand(sessionData, diag) {
     : `${cmdPrefix} 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
 }
 
+function formatCheckpointModalText(cp) {
+  if (!cp) return "";
+  const p = cp.payload && typeof cp.payload === "object" ? cp.payload : {};
+  const invariants = Array.isArray(p.verified_invariants) ? p.verified_invariants : (cp.verifiedInvariants || []);
+  const ruledOut = Array.isArray(p.ruled_out) ? p.ruled_out : (cp.ruledOut || []);
+  const changedFiles = Array.isArray(p.changed_files) ? p.changed_files : (cp.changedFiles || []);
+  const archiveTags = Array.isArray(p.archive_tags) ? p.archive_tags : (cp.archiveTags || []);
+  const nextAction = p.next_action || cp.nextAction || "";
+  return [
+    `[Goal]\n${cp.goal || p.goal || ""}`,
+    invariants.length ? `[Verified Invariants]\n${invariants.map((v) => `- ${v}`).join("\n")}` : "",
+    ruledOut.length ? `[Ruled Out]\n${ruledOut.map((v) => `- ${v}`).join("\n")}` : "",
+    changedFiles.length ? `[Changed Files]\n${changedFiles.map((v) => `- ${v}`).join("\n")}` : "",
+    archiveTags.length ? `[Archive Tags]\n${archiveTags.join(", ")}` : "",
+    nextAction ? `[Next Action]\n${nextAction}` : ""
+  ].filter(Boolean).join("\n\n");
+}
+
 function esc(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")

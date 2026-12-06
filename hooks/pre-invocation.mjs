@@ -27,19 +27,35 @@ function buildZeroTokenUserMarkdown(markdown) {
   };
 }
 
+function pasteKeyHint() {
+  return process.platform === "darwin" ? "Cmd+V" : "Ctrl+V";
+}
+
 function copyTextToClipboard(text) {
-  if (process.platform !== "darwin" || typeof text !== "string" || !text) return false;
-  try {
-    execFileSync("pbcopy", [], {
-      input: Buffer.from(text, "utf8"),
-      env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
-      timeout: 300,
-      stdio: ["pipe", "ignore", "ignore"]
-    });
-    return true;
-  } catch {
-    return false;
+  if (typeof text !== "string" || !text) return false;
+  const opts = {
+    input: Buffer.from(text, "utf8"),
+    env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+    timeout: 300,
+    stdio: ["pipe", "ignore", "ignore"]
+  };
+  const candidates =
+    process.platform === "darwin"
+      ? [["pbcopy", []]]
+      : process.platform === "win32"
+        ? [["clip", []]]
+        : [
+            ["wl-copy", []],
+            ["xclip", ["-selection", "clipboard"]],
+            ["xsel", ["--clipboard", "--input"]]
+          ];
+  for (const [cmd, args] of candidates) {
+    try {
+      execFileSync(cmd, args, opts);
+      return true;
+    } catch {}
   }
+  return false;
 }
 
 export function parseNooaSlashCommand(lastUserInput) {
@@ -222,7 +238,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       const compactCmd = buildCompactInstruction(archives, duplicateReads);
       const copied = copyFn(compactCmd);
       const copyHint = copied
-        ? `已自动复制到剪贴板，直接 Cmd+V + 回车即可执行：`
+        ? `已自动复制到剪贴板，直接 ${pasteKeyHint()} + 回车即可执行：`
         : `请复制下方 /compact 指令并发送：`;
       const text = [
         `[NOOA Context Compact | 0 Token · 活跃上下文 ${formatK(activeTokens)} · 归档 ${archives.length} 条]`,
@@ -253,7 +269,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       const lines = [
         `[NOOA Context 导出完成 | 0 Token · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}]`,
         exportPath ? `文件：${exportPath}` : `状态：本地生成（未写入文件）`,
-        copied ? `直接 Cmd+V 即可粘贴完整交接包。` : `\n${packMarkdown}`
+        copied ? `直接 ${pasteKeyHint()} 即可粘贴完整交接包。` : `\n${packMarkdown}`
       ];
       return buildZeroTokenUserMarkdown(lines.join("\n"));
     }
@@ -328,7 +344,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       `[NOOA Context 新开对话已回退为本地交接包 | 0 Token${copied ? " · 已复制到剪贴板" : ""}]`,
       `原因：${reason}`,
       fallbackPath ? `文件：${fallbackPath}` : "",
-      copied ? `直接在新对话中 Cmd+V 粘贴交接包即可继续。` : `\n${packMarkdown}`
+      copied ? `直接在新对话中 ${pasteKeyHint()} 粘贴交接包即可继续。` : `\n${packMarkdown}`
     ].filter(Boolean);
     return buildZeroTokenUserMarkdown(lines.join("\n"));
   } finally {

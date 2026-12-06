@@ -2,11 +2,14 @@
   "name": "nooa-context",
   "displayName": "NOOA Context",
   "version": "0.1.0",
+  "author": "luw2007",
+  "homepage": "https://github.com/luw2007/nooa-context",
+  "repository": "https://github.com/luw2007/nooa-context",
   "logo": "assets/logo.svg",
-  "description": "Cache-safe model-driven context management for Antigravity IDE, inspired by NVIDIA NOOA (arXiv:2611.34147): discrete token watermarks, SQLite milestone archiving, and clean checkpoint relay.",
+  "description": "Cache-safe model-driven context management & quantifiable telemetry for Antigravity IDE (inspired by NVIDIA NOOA, arXiv:2611.34147): dynamic cache TTL estimation, SQLite FTS5 milestone archiving, zero-token slash commands, and clean checkpoint relay.",
   "suggestedPrompts": [
-    "用 NOOA Context 检查当前会话的活跃上下文水位线与 Prompt Cache 命中率",
-    "将当前阶段性调研结论归档到 NOOA Context 并附带原始路径指针",
-    "用 NOOA Context 生成当前任务的结构化检查点（Checkpoint）以便干净切换上下文"
+    "用 NOOA Context 检查当前会话的活跃上下文水位、动态 TTL 与 Prompt Cache 命中率",
+    "将当前阶段性调研结论归档到 NOOA Context 并附带原始文件行号指针",
+    "用 NOOA Context 生成合并历史归档的检查点（Checkpoint）以便干净接力或压缩"
   ]
 }

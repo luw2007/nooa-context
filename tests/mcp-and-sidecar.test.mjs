@@ -62,6 +62,9 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     for (const rel of ["package.json", "plugin.json", "hooks.json", "mcp_config.json", "sidecars/telemetry/sidecar.json"]) {
       JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, rel), "utf8"));
     }
+    const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "package.json"), "utf8"));
+    assert.equal(pkg.engines.node, ">=22.13.0");
+
     const pluginManifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "plugin.json"), "utf8"));
     assert.equal(pluginManifest.logo, "assets/logo.svg");
     assert.ok(fs.existsSync(path.join(PLUGIN_DIR, pluginManifest.logo)), "plugin logo SVG must exist");
@@ -228,8 +231,33 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
 
   it("serves right-pane telemetry sidecar HTTP routes and rejects /full", async () => {
     const port = await getFreePort();
+    const seededLogDir = path.join(
+      tmpDir,
+      ".gemini",
+      "antigravity",
+      "brain",
+      "e2e-sidecar-conv",
+      ".system_generated",
+      "logs"
+    );
+    fs.mkdirSync(seededLogDir, { recursive: true });
+    fs.copyFileSync(tmpTranscript, path.join(seededLogDir, "transcript.jsonl"));
+
+    const sidecarEnv = { ...process.env };
+    delete sidecarEnv.ANTIGRAVITY_SIDECAR_WEB_PORT;
+    delete sidecarEnv.ANTIGRAVITY_LS_ADDRESS;
+    delete sidecarEnv.ANTIGRAVITY_CSRF_TOKEN;
+    delete sidecarEnv.ANTIGRAVITY_APP_DATA_DIR;
+
     const child = spawn("node", [path.join(PLUGIN_DIR, "sidecars/telemetry/server.mjs")], {
-      env: { ...process.env, PORT: String(port), NOOA_CTX_DB_PATH: tmpDb },
+      env: {
+        ...sidecarEnv,
+        HOME: tmpDir,
+        USERPROFILE: tmpDir,
+        AGY_HOME: path.join(tmpDir, ".gemini"),
+        PORT: String(port),
+        NOOA_CTX_DB_PATH: tmpDb
+      },
       stdio: ["ignore", "pipe", "pipe"]
     });
 
@@ -299,6 +327,8 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.match(uiBundle, /X-Sidecar-Token/);
       assert.match(uiBundle, /SESSION_POLL_INTERVAL_MS = 15000/);
       assert.match(uiBundle, /sessionPollInFlight/);
+      assert.match(uiBundle, /formatCheckpointModalText/);
+      assert.match(uiBundle, /verified_invariants/);
       assert.equal(uiBundle.includes('preserveAspectRatio="none"'), false);
 
       const preloadRes = await fetch(`http://127.0.0.1:${port}/preload.js`);
@@ -344,6 +374,21 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.equal(cfgGet.minActiveTokens, 250000);
       assert.equal(cfgGet.envelopeTokens, 350000);
       assert.equal(cfgGet.preset, "balanced");
+
+      const crossOriginPost = await fetch(`http://127.0.0.1:${port}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+        body: JSON.stringify({ preset: "tight" })
+      });
+      assert.equal(crossOriginPost.status, 403);
+
+      const plainTextPost = await fetch(`http://127.0.0.1:${port}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ preset: "tight" })
+      });
+      assert.equal(plainTextPost.status, 415);
+
       const cfgPreset = await (
         await fetch(`http://127.0.0.1:${port}/api/config`, {
           method: "POST",
@@ -547,6 +592,8 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
         env: {
           ...childEnv,
           HOME: isoHome,
+          USERPROFILE: isoHome,
+          AGY_HOME: path.join(isoHome, ".gemini"),
           PORT: String(port),
           NOOA_CTX_DB_PATH: tmpDb,
           ANTIGRAVITY_LS_ADDRESS: lsAddr,

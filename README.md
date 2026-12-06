@@ -17,15 +17,15 @@ A zero-dependency, cache-safe model-driven context management & quantifiable tel
 
 ## Architecture
 
-1. **Telemetry & Breakdown Engine (`lib/transcript.mjs`, `lib/breakdown.mjs`)**: Reads `transcript.jsonl` / `transcript_full.jsonl` to compute exact `activeContextTokens = input_tokens + cache_read_tokens`, per-turn `cold / partial / warm` cache classification, cache invalidation breaks, range-aware duplicate `read_file` detection, and per-request 5-category + per-tool internal attribution.
-2. **Quantifiable History Sidecar (`sidecars/telemetry/`)**: Zero-dependency Antigravity Sidecar living exclusively in the Right Auxiliary Pane (`AUX_PANE`, keeping the left sidebar clean), rendering a Budget Hero Card, Cache TTL pill, dual-axis SVG timeline (`Active Context` + `Cache Hit %`), global/per-session strategy presets & fine-grained threshold controls, and click-to-drill-down Request Anatomy.
-3. **Configurable Multi-Modal Governance Hook (`hooks/pre-invocation.mjs`, `lib/config.mjs`)**: Emits non-blocking `<nooa_context_signal>` notices only above the configurable active-context floor (`minActiveTokens`) with semantic veto rules, cooldown backoff, and zero-inference offline recovery packs. Silent (`{}`) below the floor and during cooldown.
-4. **SQLite FTS5 Archive & Checkpoint Store (`lib/store.mjs`)**: Zero-dependency `node:sqlite` store for signal state, tagged milestone summaries, and LSM-merged checkpoints.
+1. **Telemetry, Multi-Track & Dynamic TTL Engine (`lib/transcript.mjs`, `lib/breakdown.mjs`, `lib/ttl-estimator.mjs`)**: Reads `transcript.jsonl` / `transcript_full.jsonl` to compute exact `activeContextTokens = input_tokens + cache_read_tokens`, per-track Orchestrator (`Plan` / `Exec`) & model-switch attribution, empirical per-model Prompt Cache TTL via recency-weighted PAV survival regression, range-aware duplicate `read_file` detection, and 5-category + per-tool request breakdown scaled against the model window.
+2. **Quantifiable History Sidecar (`sidecars/telemetry/`)**: Zero-dependency Antigravity Sidecar living exclusively in the Right Auxiliary Pane (`AUX_PANE`, keeping the left sidebar clean), rendering a Budget Hero Card, live Cache TTL countdown pill, dual-axis interactive SVG timeline (`Active Context` + `Cache Hit %`), 100-cell window dot matrix, bilingual (`中文` / `EN`) + 5 MIT color palettes with host theme auto-sync, global/per-session strategy presets, and click-to-drill-down Request Anatomy.
+3. **Configurable Non-Blocking Governance Hook (`hooks/pre-invocation.mjs`, `lib/config.mjs`)**: Stays silent (`{}`) below `minActiveTokens` and during cooldowns; emits non-blocking `<nooa_context_signal>` notices only on configurable soft-envelope crossings (`envelope_notice`) or TTL-expired cold windows with reclaimable bloat (`cold_window_piggyback`), with full semantic veto rules, retry caps, and zero-inference offline recovery packs.
+4. **SQLite FTS5 Archive & Checkpoint Store (`lib/store.mjs`)**: Zero-dependency `node:sqlite` WAL store for signal compliance state, FTS5-indexed milestone summaries, and LSM-merged checkpoints.
 5. **MCP Server (`server.mjs`)**: Exposes `nooa_status`, `nooa_archive`, `nooa_retrieve`, and `nooa_checkpoint`.
 
 ## Slash Subcommands
 
-Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports both `/nooa-context` and the short alias `/nc`; `compact` and `export` auto-copy to clipboard on macOS).
+Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports `/nooa-context`, short alias `/nc`, and Antigravity slash-pill syntax; `compact` and `export` auto-copy to the system clipboard on macOS, Windows, and Linux when clipboard utilities are present).
 
 | Command | Short Alias | Sidecar Button | Action |
 | :--- | :--- | :--- | :--- |
@@ -43,21 +43,38 @@ Configurable via Sidecar UI (`POST /api/config`, global or per-session override)
 | `balanced` (default) | `250K` | `350K` | `50K` | `12K/turn` · `8K` · `8 turns` · `30K` |
 | `relaxed` | `300K` | `460K` | `80K` | `20K/turn` · `15K` · `12 turns` · `50K` |
 
-Environment variables: `NOOA_CTX_MIN_ACTIVE_TOKENS`, `NOOA_CTX_ENVELOPE_TOKENS`, `NOOA_CTX_MODEL_WINDOW`, `NOOA_CTX_DELTA_VAR_TOKENS`, `NOOA_CTX_TOOL_VELOCITY_TOKENS`, `NOOA_CTX_DUP_RECLAIM_TOKENS`, `NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`, `NOOA_CTX_TTL_SECONDS`, `NOOA_CTX_COOLDOWN_TURNS`, `NOOA_CTX_DB_PATH`.
+Environment variables: `NOOA_CTX_MIN_ACTIVE_TOKENS`, `NOOA_CTX_ENVELOPE_TOKENS`, `NOOA_CTX_MODEL_WINDOW`, `NOOA_CTX_DELTA_VAR_TOKENS`, `NOOA_CTX_TOOL_VELOCITY_TOKENS`, `NOOA_CTX_DUP_RECLAIM_TOKENS`, `NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`, `NOOA_CTX_TTL_SECONDS` (`auto` or seconds), `NOOA_CTX_COOLDOWN_TURNS`, `NOOA_CTX_MAX_RETRIES`, `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`, `NOOA_CTX_PAUSED`, `NOOA_CTX_DB_PATH`.
 
 ## Acknowledgements & Tribute（致敬与开源鸣谢）
 
 - **NVIDIA NOOA & Paper (`arXiv:2611.34147`)**: [NVIDIA-NeMo/labs-OO-Agents](https://github.com/NVIDIA-NeMo/labs-OO-Agents) — *"Letting Models Manage Their Own Context: Where We Stand"* inspired the model-driven watermark, milestone archive/retrieve, and clean checkpoint relay architecture.
 - **Antigravity-Context-Window-Monitor (MIT)**: [AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor) — The quantifiable telemetry layer (`lib/breakdown.mjs` & `sidecars/telemetry/`) directly adapts and trims its MIT-licensed Turn Diagnostics (`cold/partial/warm` & additive Antigravity token semantics), Context Window Breakdown model, and Antigravity Sidecar pattern, while intentionally omitting quota polling, CDP overlays, VSIX, Swarm tracking, and global rules editors to stay minimal and conflict-free alongside `agy-powertools`. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-## Installation (Symlink into Antigravity Plugins)
+## Installation
+
+Requires **Node.js `>= 22.13.0`** (uses built-in unflagged `node:sqlite`).
+
+### Option A: Clone directly into Antigravity Plugins (macOS / Linux / Windows)
 
 ```bash
-git clone https://github.com/<your-username>/nooa-context.git
+git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/nooa-context
+```
+
+### Option B: Symlink from a local working copy (macOS / Linux)
+
+```bash
+git clone https://github.com/luw2007/nooa-context.git
 ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/nooa-context
 ```
 
-Requires Node.js `>= 22.0.0` (uses built-in `node:sqlite`).
+### Verify
+
+```bash
+cd ~/.gemini/config/plugins/nooa-context
+npm test
+```
+
+Once installed, Antigravity automatically loads the MCP tools (`nooa-context_nooa`), `PreInvocation` hook, skill (`/nooa-context`), and right-pane telemetry Sidecar (`NOOA Context` in the Auxiliary Pane).
 
 ## License
 

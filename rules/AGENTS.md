@@ -2,7 +2,7 @@
 
 1. **Append-Only Cache Discipline**: Never ask to rewrite or delete middle turns in an active session. Keep the main conversation strictly append-only so warm cloud Prompt Cache prefixes (`0.1x` read cost) stay intact.
 2. **Physical Signal & Semantic Veto (`<nooa_context_signal>`)**:
-   - The `PreInvocation` hook emits objective physical jump signals once above the configurable active-token floor (`ΔN_var`, overlapping duplicate `read_file`, `5`-turn tool velocity spikes, `>= 5m` TTL cold-window piggyback, or configurable soft reminder) — never rigid blocking stops.
+   - The `PreInvocation` hook stays silent below `minActiveTokens` and emits objective, non-blocking `<nooa_context_signal>` notices only on configurable soft-envelope crossings (`envelope_notice`) or TTL-expired cold windows with reclaimable bloat (`cold_window_piggyback`, using dynamic per-model TTL estimation by default).
    - **You hold full semantic veto authority**: silently ignore a signal if you are mid-transaction (half-edited files / failing build) OR expect `<= 2` turns to finish the user's request.
    - Otherwise, keep recall sharp by persisting completed sub-decisions and `file:line` pointers via `nooa_archive`, and route upcoming multi-file search or trial-and-error debugging to `invoke_subagent` / `run_workflow`.
 3. **LSM Checkpoint & Adaptive Dual Exit**:

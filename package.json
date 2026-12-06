@@ -8,9 +8,34 @@
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.13.0"
   },
+  "author": "luw2007",
   "license": "MIT",
+  "homepage": "https://github.com/luw2007/nooa-context#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luw2007/nooa-context.git"
+  },
+  "bugs": {
+    "url": "https://github.com/luw2007/nooa-context/issues"
+  },
+  "files": [
+    "plugin.json",
+    "hooks.json",
+    "mcp_config.json",
+    "server.mjs",
+    "assets/",
+    "docs/",
+    "hooks/",
+    "lib/",
+    "rules/",
+    "sidecars/",
+    "skills/",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md"
+  ],
   "keywords": [
     "antigravity",
     "antigravity-plugin",

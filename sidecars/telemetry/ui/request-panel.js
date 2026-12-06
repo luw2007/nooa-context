@@ -405,12 +405,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
         openStaticTextModal({
           title: `Checkpoint #${cp.id}`,
           meta: `created ${cp.createdAt}`,
-          fullText: [
-            `[Goal]\n${cp.goal || ""}`,
-            cp.nextAction ? `[Next Action]\n${cp.nextAction}` : "",
-            (cp.verifiedInvariants || []).length ? `[Verified Invariants]\n${cp.verifiedInvariants.join("\n")}` : "",
-            (cp.changedFiles || []).length ? `[Changed Files]\n${cp.changedFiles.join("\n")}` : ""
-          ].filter(Boolean).join("\n\n")
+          fullText: formatCheckpointModalText(cp)
         });
       });
     }

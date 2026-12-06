@@ -562,11 +562,40 @@ if (isSidecarEnv) {
   app.api("/api/relay", (data) => handleRelay(data, app.config?.conversationId), "POST");
   await app.run();
 } else {
+  const MAX_JSON_BODY_BYTES = 1_048_576;
+  const checkStandaloneWriteGuard = (req, res, activePort) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const allowedOrigins = new Set([`http://127.0.0.1:${activePort}`, `http://localhost:${activePort}`]);
+      if (!allowedOrigins.has(origin)) {
+        res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Forbidden cross-origin request" }));
+        return false;
+      }
+    }
+    const contentType = String(req.headers["content-type"] || "").toLowerCase();
+    if (!contentType.startsWith("application/json")) {
+      res.writeHead(415, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: "Expected Content-Type: application/json" }));
+      return false;
+    }
+    return true;
+  };
+
   const readJsonBody = (req) =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
       let raw = "";
+      let totalBytes = 0;
       req.setEncoding("utf8");
-      req.on("data", (chunk) => { raw += chunk; });
+      req.on("data", (chunk) => {
+        totalBytes += Buffer.byteLength(chunk, "utf8");
+        if (totalBytes > MAX_JSON_BODY_BYTES) {
+          req.destroy();
+          reject(new Error("Payload too large"));
+          return;
+        }
+        raw += chunk;
+      });
       req.on("end", () => {
         try {
           resolve(raw.trim() ? JSON.parse(raw) : {});
@@ -639,9 +668,15 @@ if (isSidecarEnv) {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/config") {
-      const body = await readJsonBody(req);
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(handlePostConfig(body)));
+      if (!checkStandaloneWriteGuard(req, res, port)) return;
+      try {
+        const body = await readJsonBody(req);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(handlePostConfig(body)));
+      } catch {
+        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      }
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/recovery-pack") {
@@ -650,9 +685,15 @@ if (isSidecarEnv) {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/relay") {
-      const body = await readJsonBody(req);
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(await handleRelay(body)));
+      if (!checkStandaloneWriteGuard(req, res, port)) return;
+      try {
+        const body = await readJsonBody(req);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(await handleRelay(body)));
+      } catch {
+        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      }
       return;
     }
 
@@ -664,3 +705,16 @@ if (isSidecarEnv) {
     console.log(`[nooa-context telemetry] standalone server listening at http://127.0.0.1:${port}`);
   });
 }
+
+function cleanupSidecar() {
+  store.close();
+}
+process.on("exit", cleanupSidecar);
+process.on("SIGINT", () => {
+  cleanupSidecar();
+  process.exit(0);
+});
+process.on("SIGTERM", () => {
+  cleanupSidecar();
+  process.exit(0);
+});
