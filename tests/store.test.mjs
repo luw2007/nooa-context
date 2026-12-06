@@ -84,6 +84,31 @@ describe("NooaContextStore (SQLite + FTS5)", () => {
     const likeHits = store.searchArchives("refresh_token_handler", { conversationId: "conv-1" });
     assert.equal(likeHits.length, 1);
     assert.equal(likeHits[0].tag, "auth-audit");
+
+    // Node 22.13.0 compatibility: full lifecycle when SQLite is compiled without FTS5
+    const noFtsStore = new NooaContextStore(path.join(tmpDir, "no-fts.db"), { disableFts: true });
+    try {
+      noFtsStore.upsertArchive({
+        conversationId: "conv-no-fts",
+        tag: "auth-audit",
+        summary: "JWT refresh token rotation verified and merged.",
+        rawPointers: ["src/auth/refresh_token_handler.mjs#L10-L60"]
+      });
+      assert.equal(noFtsStore.ftsEnabled, false);
+      const noFtsHits = noFtsStore.searchArchives('rotation:jwt (verified)-* "middleware"', {
+        conversationId: "conv-no-fts"
+      });
+      assert.equal(noFtsHits.length, 1);
+      assert.equal(noFtsHits[0].tag, "auth-audit");
+      const noFtsCp = noFtsStore.saveCheckpoint({
+        conversationId: "conv-no-fts",
+        goal: "Verify non-FTS5 Node 22.13 build",
+        payload: { goal: "Verify non-FTS5 Node 22.13 build" }
+      });
+      assert.ok(noFtsCp.id >= 1);
+    } finally {
+      noFtsStore.close();
+    }
   });
 
   it("saves and retrieves structured checkpoints", () => {
