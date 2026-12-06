@@ -11,24 +11,24 @@ function updateTtlPill() {
   let ttlSourceDesc;
   if (ttlMeta?.source === "history_model") {
     ttlSourceDesc = t(
-      `动态 TTL ${fmtTtlShort(ttlSeconds)} (${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} 样本: ${ttlMeta.warmCount}热/${ttlMeta.coldCount}冷)`,
-      `Dynamic TTL ${fmtTtlShort(ttlSeconds)} (${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm/${ttlMeta.coldCount} cold)`
+      `动态缓存有效期 ${fmtTtlShort(ttlSeconds)}（${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} 样本：${ttlMeta.warmCount} 热 / ${ttlMeta.coldCount} 冷）`,
+      `Dynamic TTL ${fmtTtlShort(ttlSeconds)} (${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm / ${ttlMeta.coldCount} cold)`
     );
   } else if (ttlMeta?.source === "history_family") {
     ttlSourceDesc = t(
-      `动态 TTL ${fmtTtlShort(ttlSeconds)} (同族 ${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} 样本)`,
+      `动态缓存有效期 ${fmtTtlShort(ttlSeconds)}（同族 ${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} 样本）`,
       `Dynamic TTL ${fmtTtlShort(ttlSeconds)} (family ${ttlMeta.matchedKey} · ${ttlMeta.sampleCount} samples)`
     );
   } else if (ttlMeta?.source === "history_overall") {
     ttlSourceDesc = t(
-      `动态 TTL ${fmtTtlShort(ttlSeconds)} (全局 ${ttlMeta.sampleCount} 样本)`,
+      `动态缓存有效期 ${fmtTtlShort(ttlSeconds)}（全局 ${ttlMeta.sampleCount} 样本）`,
       `Dynamic TTL ${fmtTtlShort(ttlSeconds)} (overall ${ttlMeta.sampleCount} samples)`
     );
   } else if (ttlMeta?.source === "manual") {
-    ttlSourceDesc = t(`手动 TTL ${fmtTtlShort(ttlSeconds)}`, `Manual TTL ${fmtTtlShort(ttlSeconds)}`);
+    ttlSourceDesc = t(`手动缓存有效期 ${fmtTtlShort(ttlSeconds)}`, `Manual TTL ${fmtTtlShort(ttlSeconds)}`);
   } else {
     ttlSourceDesc = t(
-      `默认 TTL ${fmtTtlShort(ttlSeconds)} (历史样本不足: ${ttlMeta?.sampleCount || 0} 条)`,
+      `默认缓存有效期 ${fmtTtlShort(ttlSeconds)}（历史样本不足：${ttlMeta?.sampleCount || 0} 条）`,
       `Default TTL ${fmtTtlShort(ttlSeconds)} (insufficient history: ${ttlMeta?.sampleCount || 0})`
     );
   }
@@ -36,7 +36,7 @@ function updateTtlPill() {
   if (orchestrator) {
     const tracks = summary.tracks || [];
     const trackSummary = ["planner", "executor"]
-      .map((role) => `${role === "planner" ? "Plan" : "Exec"}: ${trackTimer(tracks.find((track) => track.role === role)).label}`)
+      .map((role) => `${roleName(role)}: ${trackTimer(tracks.find((track) => track.role === role)).label}`)
       .join(" · ");
     pill.title = `${ttlSourceDesc} | ${trackSummary}`;
     document.querySelectorAll(".track-tag[data-track]").forEach((el) => {
@@ -44,19 +44,19 @@ function updateTtlPill() {
       const track = tracks.find((item) => item.role === role);
       if (!track) return;
       const timer = trackTimer(track);
-      const label = role === "planner" ? "Plan" : "Exec";
-      el.title = `${label} · ${track.model || "unknown"} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label} (TTL ${fmtTtlShort(track.ttlSeconds || ttlSeconds)})`;
+      const label = roleName(role);
+      el.title = `${label} · ${track.model || t("未知模型", "unknown")} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label} (${t("有效期", "TTL")} ${fmtTtlShort(track.ttlSeconds || ttlSeconds)})`;
     });
   }
   if (!last || !last.createdAt) {
     pill.className = "pill pill-cold";
-    pill.textContent = "TTL --";
+    pill.textContent = t("缓存 --", "TTL --");
     return;
   }
   const idleSec = Math.max(0, Math.floor((Date.now() - new Date(last.createdAt).getTime()) / 1000));
   if (!Number.isFinite(idleSec)) {
     pill.className = "pill pill-cold";
-    pill.textContent = "TTL --";
+    pill.textContent = t("缓存 --", "TTL --");
     return;
   }
   const remain = Math.max(0, ttlSeconds - idleSec);
@@ -65,20 +65,20 @@ function updateTtlPill() {
   const nowCold = idleSec >= ttlSeconds;
   if (ratio < 0.35) {
     pill.className = "pill pill-warm";
-    pill.textContent = `TTL ${cd}`;
+    pill.textContent = t(`缓存 ${cd}`, `TTL ${cd}`);
   } else if (ratio < 0.6) {
     pill.className = "pill pill-ttl-mild";
-    pill.textContent = `TTL ${cd}`;
+    pill.textContent = t(`缓存 ${cd}`, `TTL ${cd}`);
   } else if (ratio < 0.8) {
     pill.className = "pill pill-partial";
-    pill.textContent = `TTL ${cd}`;
+    pill.textContent = t(`缓存 ${cd}`, `TTL ${cd}`);
   } else if (!nowCold) {
     pill.className = "pill pill-ttl-urgent";
-    pill.textContent = t(`TTL ${cd} 预警`, `TTL ${cd} Warn`);
+    pill.textContent = t(`缓存 ${cd} 预警`, `TTL ${cd} Warn`);
   } else {
     const mins = Math.floor(idleSec / 60);
     pill.className = "pill pill-cold";
-    pill.textContent = t(`TTL 已冷 (${mins}m)`, `TTL Cold (${mins}m)`);
+    pill.textContent = t(`缓存已冷 (${mins}m)`, `TTL Cold (${mins}m)`);
   }
   // Pre-emptive UI flip the moment cache crosses TTL while idle
   if (state.wasColdByTimer !== nowCold && state.session?.found) {
@@ -106,12 +106,12 @@ function updatePickerHeader() {
     state.session && state.session.conversationId === state.conversationId
       ? state.session.alert
       : current?.alert;
-  const alertReasons = Array.isArray(liveAlert?.reasons) ? liveAlert.reasons.map(localizeAlertReason) : [];
+  const alertReasons = formatAlertReasons(liveAlert);
   const alertPrefix = alertReasons.length > 0 ? "❗ " : "";
   const alertTitleLine = alertReasons.length > 0 ? `\n${t("提醒", "Alert")}: ${alertReasons.join(" · ")}` : "";
 
   if (current) {
-    const prefix = viewingOther ? t("[查看其他] ", "[Other] ") : (current.isSubagent ? "[Subagent] " : "");
+    const prefix = viewingOther ? t("[查看其他] ", "[Other] ") : (current.isSubagent ? t("[子代理] ", "[Subagent] ") : "");
     labelEl.textContent = `${alertPrefix}${prefix}${current.title}`;
     labelEl.title = `${current.title}\n${current.conversationId}${alertTitleLine}`;
   } else if (state.conversationId) {
@@ -175,9 +175,9 @@ function renderConvDropdown() {
     const isHostCurrent = Boolean(anchorCid && c.conversationId === anchorCid);
     const when = c.updatedAt ? c.updatedAt.slice(5, 16).replace("T", " ") : "";
     const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : t("新会话", "New");
-    const kindTag = c.isSubagent ? "Subagent" : c.product;
+    const kindTag = c.isSubagent ? t("子代理", "Subagent") : c.product;
     const curBadge = isHostCurrent ? `<span class="conv-cur-badge">${t("当前会话", "Current")}</span>` : "";
-    const reasons = Array.isArray(c.alert?.reasons) ? c.alert.reasons.map(localizeAlertReason) : [];
+    const reasons = formatAlertReasons(c.alert);
     const alertBadge = reasons.length > 0
       ? `<span class="conv-alert-badge" title="${esc(reasons.join(" · "))}">❗</span>`
       : "";
@@ -188,7 +188,7 @@ function renderConvDropdown() {
     const missTok = Number(c.totalMissTokens) || 0;
     const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
     const missTag = missTok > 0
-      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中 Token 总量 sum(token miss)", "Total uncached tokens across session sum(token miss)")}">Miss ${esc(fmtK(missTok))}</span>`
+      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中令牌总量", "Total uncached tokens across session")}">${t("未命中", "Miss")} ${esc(fmtK(missTok))}</span>`
       : "";
     return `
       <button type="button" class="conv-opt ${isSelected ? "active" : ""}" data-cid="${esc(c.conversationId)}">

@@ -21,7 +21,7 @@ function renderGlobalView() {
   const baseHit = roi.baselineWarmHitPct;
   const deltaHitStr =
     roi.warmHitDeltaPct !== null
-      ? `${roi.warmHitDeltaPct >= 0 ? "+" : ""}${roi.warmHitDeltaPct}% ${t("vs 基线", "vs Base")}`
+      ? `${roi.warmHitDeltaPct >= 0 ? "+" : ""}${roi.warmHitDeltaPct}% ${t("较基线", "vs Base")}`
       : t("无基线对比", "No baseline");
   const deltaHitColor =
     roi.warmHitDeltaPct === null
@@ -52,15 +52,15 @@ function renderGlobalView() {
         <span class="mono muted" style="font-size:11px;">${t("复用", "Hits")} ${esc(fmtK(roi.governedCacheReadTokens))}</span>
       </div>
       <div class="cmp-row">
-        <div class="cmp-head"><span>${t("NOOA 纳管", "NOOA Governed")}</span><span class="mono">${esc(roi.governedWarmHitPct)}%</span></div>
+        <div class="cmp-head"><span>${t("已纳管会话", "NOOA Governed")}</span><span class="mono">${esc(roi.governedWarmHitPct)}%</span></div>
         <div class="cmp-track"><div class="cmp-fill" style="width:${Math.min(100, roi.governedWarmHitPct)}%;background:${globalHitColor}"></div></div>
       </div>
       <div class="cmp-row">
-        <div class="cmp-head"><span class="muted">${t(`基线 (${esc(ex.baselineSessions)}会话)`, `Baseline (${esc(ex.baselineSessions)})`)}</span><span class="mono muted">${esc(baseHitDisplay)}</span></div>
+        <div class="cmp-head"><span class="muted">${t(`未纳管基线（${esc(ex.baselineSessions)} 会话）`, `Baseline (${esc(ex.baselineSessions)})`)}</span><span class="mono muted">${esc(baseHitDisplay)}</span></div>
         <div class="cmp-track"><div class="cmp-fill" style="width:${baseHitWidth}%;background:var(--nc-muted)"></div></div>
       </div>
       <div class="micro-grid">
-        <div class="micro-box" title="${t("按 0.1x 折扣折算节省的等效冷算输入 Token", "Equivalent uncached tokens saved at 0.1x")}">
+        <div class="micro-box" title="${t("按 0.1x 折扣折算节省的等效未缓存输入量", "Equivalent uncached tokens saved at 0.1x")}">
           <div class="micro-k">${t("省等效冷算", "Eq. Saved")}</div>
           <div class="micro-v" style="color:var(--nc-green)">${esc(fmtK(roi.equivalentUncachedTokensSaved))}</div>
         </div>
@@ -69,7 +69,7 @@ function renderGlobalView() {
           <div class="micro-v" style="color:${alertColor}">${esc(alertCount)}</div>
         </div>
         <div class="micro-box">
-          <div class="micro-k">${t("归档 / CP", "Archives / CP")}</div>
+          <div class="micro-k">${t("归档 / 检查点", "Archives / CP")}</div>
           <div class="micro-v">${esc(ex.dbCounts.archives)} / ${esc(ex.dbCounts.checkpoints)}</div>
         </div>
       </div>
@@ -84,7 +84,7 @@ function renderGlobalView() {
 function renderGlobalChart(items) {
   const wrap = document.getElementById("global-chart-wrap");
   if (!items || items.length === 0) {
-    wrap.innerHTML = `<div class="empty">${t("暂无受 NOOA 纳管的会话记录", "No NOOA-governed sessions yet")}</div>`;
+    wrap.innerHTML = `<div class="empty">${t("暂无已纳管会话记录", "No governed sessions yet")}</div>`;
     return;
   }
 
@@ -186,12 +186,12 @@ function renderGlobalDetail() {
           return `
           <div class="sess-row${needsAlert ? " sess-alert" : ""}" data-cid="${esc(s.conversationId)}">
             <div class="sess-top">
-              <span class="step-label">${esc(s.title)} ${s.sessionMode === "orchestrator" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" + "))}">Plan+Exec</span>` : s.sessionMode === "model_switch" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" → "))}">⇄ ${esc(s.manualSwitchCount ?? Math.max(1, (s.modelsUsed || []).length - 1))}</span>` : ""}</span>
-              <span class="mono" style="color:${needsAlert ? missColor : hitColor};font-weight:700;flex-shrink:0;">${needsAlert ? `Miss ${esc(fmtK(missTok))}` : `Hit ${esc(s.warmHitPct)}%`}</span>
+              <span class="step-label">${esc(s.title)} ${s.sessionMode === "orchestrator" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" + "))}">${t("规划+执行", "Plan+Exec")}</span>` : s.sessionMode === "model_switch" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" → "))}">⇄ ${esc(s.manualSwitchCount ?? Math.max(1, (s.modelsUsed || []).length - 1))}</span>` : ""}</span>
+              <span class="mono" style="color:${needsAlert ? missColor : hitColor};font-weight:700;flex-shrink:0;">${needsAlert ? `${t("未命中", "Miss")} ${esc(fmtK(missTok))}` : `${t("命中", "Hit")} ${esc(s.warmHitPct)}%`}</span>
             </div>
             <div class="sess-meta">
-              <span>${esc(fmtK(s.peakActiveTokens))} · Hit ${esc(s.warmHitPct)}%</span>
-              <span class="mono">Miss ${esc(fmtK(missTok))}</span>
+              <span>${esc(fmtK(s.peakActiveTokens))} · ${t("命中", "Hit")} ${esc(s.warmHitPct)}%</span>
+              <span class="mono">${t("未命中", "Miss")} ${esc(fmtK(missTok))}</span>
             </div>
           </div>
         `;
@@ -220,8 +220,8 @@ function renderGlobalDetail() {
         if (!a) return;
         openStaticTextModal({
           title: `[${a.tag}] ${a.scope || a.conversationId.slice(0, 8)}`,
-          meta: `conv ${a.conversationId.slice(0, 8)} · ${a.createdAt}`,
-          fullText: `${a.summary || ""}\n\n[Raw Pointers]\n${(a.rawPointers || []).join("\n") || "(none)"}`
+          meta: `${t("会话", "Session")} ${a.conversationId.slice(0, 8)} · ${a.createdAt}`,
+          fullText: `${a.summary || ""}\n\n${t("[原始指针]", "[Raw Pointers]")}\n${(a.rawPointers || []).join("\n") || t("（无）", "(none)")}`
         });
       });
     });
@@ -233,15 +233,15 @@ function renderGlobalDetail() {
       ? `
       <div class="cmp-card highlight">
         <div class="cmp-top">
-          <span>${t("模型维度自治对比（Model Variance）", "Model-Level Governance Variance")}</span>
+          <span>${t("分模型自治表现对比", "Model-Level Governance Variance")}</span>
           <span class="pill pill-tier">${models.length} ${t("个模型", "models")}</span>
         </div>
         <div class="cmp-kv">
           ${models.slice(0, 6).map((m) => {
-            const ackStr = m.signalsSent > 0 ? `${m.signalsAcked}/${m.signalsSent} (${m.complianceRatePct}%)` : t("无信号", "0 sig");
+            const ackStr = m.signalsSent > 0 ? `${m.signalsAcked}/${m.signalsSent} (${m.complianceRatePct}%)` : t("无提醒", "0 sig");
             return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-top:1px solid var(--nc-border);padding-top:4px;margin-top:4px;">
               <span class="mono" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(m.model)}">${esc(m.model)}</span>
-              <span class="mono" style="font-size:10.5px;color:var(--nc-muted);white-space:nowrap;">${m.sessions}${t("会", "s")} · ${t("命中", "Hit")} ${esc(m.warmHitPct)}% · ${t("均峰", "Peak")} ${esc(fmtK(m.avgPeakTokens))} · ${t("履约", "Ack")} ${esc(ackStr)} · TTL ${m.ttlMeta?.estimated ? "~" : ""}${esc(fmtTtlShort(m.estimatedTtlSeconds || 300))}</span>
+              <span class="mono" style="font-size:10.5px;color:var(--nc-muted);white-space:nowrap;">${m.sessions}${t("会", "s")} · ${t("命中", "Hit")} ${esc(m.warmHitPct)}% · ${t("均峰", "Peak")} ${esc(fmtK(m.avgPeakTokens))} · ${t("响应", "Ack")} ${esc(ackStr)} · ${t("有效期", "TTL")} ${m.ttlMeta?.estimated ? "~" : ""}${esc(fmtTtlShort(m.estimatedTtlSeconds || 300))}</span>
             </div>`;
           }).join("")}
         </div>
@@ -252,42 +252,42 @@ function renderGlobalDetail() {
       ${modelVarianceHtml}
       <div class="cmp-card highlight">
         <div class="cmp-top">
-          <span>${t("NOOA Context（尾追加水位 + 自主归档）", "NOOA Context (Tail Watermark + Self-Archive)")}</span>
+          <span>${t("尾追加软提醒 + 自主增量归档", "Tail Soft Signals + Model-Driven Archive")}</span>
           <span class="pill pill-warm">${t("当前方案", "Active")}</span>
         </div>
         <div class="cmp-kv">
-          <div><strong>${t("缓存策略", "Cache")}</strong>${t("：严格 Append-Only 尾追加，实测钩子断档 ", ": strict append-only tail signal, observed hook breaks ")}<span class="mono">${esc(ex.hookTriggeredCacheBreaks ?? 0)}/${esc(ex.totalWatermarkInjections ?? 0)}</span>${t("，稳态命中 ", ", warm hit ")}<span class="mono">${esc(roi.governedWarmHitPct ?? 0)}%</span></div>
-          <div><strong>${t("知识保留", "Recall")}</strong>${t("：SQLite FTS5 ", ": SQLite FTS5 ")}<span class="mono">${esc(ex.dbCounts?.archives ?? 0)}</span>${t(" 条归档 + ", " archives + ")}<span class="mono">${esc(ex.dbCounts?.rawPointers ?? 0)}</span>${t(" 个行号指针，按需 ", " pointers, on-demand ")}<span class="mono">nooa_retrieve</span>${t(" 零冗余回溯", " recall")}</div>
+          <div><strong>${t("缓存策略", "Cache")}</strong>${t("：严格只追加尾消息，实测钩子断档 ", ": strict append-only tail signal, observed hook breaks ")}<span class="mono">${esc(ex.hookTriggeredCacheBreaks ?? 0)}/${esc(ex.totalWatermarkInjections ?? 0)}</span>${t("，稳态命中 ", ", warm hit ")}<span class="mono">${esc(roi.governedWarmHitPct ?? 0)}%</span></div>
+          <div><strong>${t("记忆保留", "Recall")}</strong>${t("：内置全文检索数据库 ", ": SQLite FTS5 ")}<span class="mono">${esc(ex.dbCounts?.archives ?? 0)}</span>${t(" 条归档 + ", " archives + ")}<span class="mono">${esc(ex.dbCounts?.rawPointers ?? 0)}</span>${t(" 个行号指针，按需 ", " pointers, on-demand ")}<span class="mono">nooa_retrieve</span>${t(" 精准回溯", " recall")}</div>
           <div><strong>${t("自身开销", "Overhead")}</strong>${t("：累计执行 ", ": total ")}<span class="mono">${esc(ex.selfConsumption?.totalExecutions ?? 0)}</span>${t(" 次，消耗约 ", " runs, ~")}<span class="mono">~${esc(fmtK(ex.selfConsumption?.totalTokens ?? ex.hookOverheadTokens ?? 0))}</span> (${esc(ex.selfConsumption?.totalPct ?? ex.hookOverheadPct ?? 0)}%)</div>
         </div>
       </div>
       <div class="cmp-card">
         <div class="cmp-top">
-          <span>${t("中段裁剪（如 claude-crusts / 滑动窗口）", "Mid-History Pruning (Sliding Window)")}</span>
-          <span class="pill pill-partial">${t("易击穿缓存", "Breaks Cache")}</span>
+          <span>${t("历史中段裁剪与滑动窗口", "Mid-History Pruning (Sliding Window)")}</span>
+          <span class="pill pill-partial">${t("破坏前缀", "Breaks Cache")}</span>
         </div>
         <div class="cmp-kv">
-          <div><strong>${t("缓存风险", "Cache Risk")}</strong>${t("：删除早期历史消息会直接破坏前缀哈希，触发 ", ": dropping early turns invalidates prefix hash, triggering ")}<span class="mono">10x</span>${t(" 冷算重填成本", " cold recompute")}</div>
-          <div><strong>${t("NOOA 吸收", "NOOA Approach")}</strong>${t("：在「诊断」页复用其“重复文件读取与冗余探测”能力，仅建议收敛或引导 ", ": surfaces duplicate reads & redundancy in Diagnose, guiding ")}<span class="mono">/compact</span>${t("，不在轮间篡改历史", " without mutating history")}</div>
+          <div><strong>${t("缓存风险", "Cache Risk")}</strong>${t("：删除早期历史消息会直接破坏前缀哈希，触发 ", ": dropping early turns invalidates prefix hash, triggering ")}<span class="mono">10x</span>${t(" 全价重算", " cold recompute")}</div>
+          <div><strong>${t("本插件做法", "NOOA Approach")}</strong>${t("：在「诊断」页定位重复文件读取与冗余步骤，仅引导主动运行 ", ": surfaces duplicate reads & redundancy in Diagnose, guiding ")}<span class="mono">/compact</span>${t("，绝不在轮间篡改历史", " without mutating history")}</div>
         </div>
       </div>
       <div class="cmp-card">
         <div class="cmp-top">
-          <span>${t("黑盒全量压缩（IDE Auto-Compact / Cline）", "Black-Box Auto-Compact (IDE / Cline)")}</span>
+          <span>${t("黑盒临界点强制全量压缩", "Black-Box Forced Auto-Compaction")}</span>
           <span class="pill pill-cold">${t("有损重置", "Lossy Reset")}</span>
         </div>
         <div class="cmp-kv">
-          <div><strong>${t("退化问题", "Amnesia")}</strong>${t("：临界点强行摘要易丢接口约束与已排除路径（Context Amnesia）", ": forced summaries near limits drop invariants and ruled-out paths")}</div>
-          <div><strong>${t("NOOA 应对", "NOOA Solution")}</strong>${t("：清醒期增量归档 + LSM 自动合成 Checkpoint（已保存 ", ": incremental archiving + LSM-merged checkpoints (")}<span class="mono">${esc(ex.dbCounts?.checkpoints ?? 0)}</span>${t(" 次）并支持冷窗零损耗接力", " saved) with zero-loss cold relay")}</div>
+          <div><strong>${t("退化问题", "Amnesia")}</strong>${t("：窗口满载时强行单次摘要极易丢失早期接口约束与已排除死路", ": forced summaries near window limits drop early invariants and ruled-out paths")}</div>
+          <div><strong>${t("本插件做法", "NOOA Solution")}</strong>${t("：清醒期分段归档 + 自动合并检查点（已保存 ", ": incremental archiving + LSM-merged checkpoints (")}<span class="mono">${esc(ex.dbCounts?.checkpoints ?? 0)}</span>${t(" 次），支持缓存冷窗零损耗接力", " saved) with zero-loss cold relay")}</div>
         </div>
       </div>
       <div class="cmp-card">
         <div class="cmp-top">
-          <span>${t("入口沙箱截断（如 context-mode）", "Ingress Sandbox Cutoff (context-mode)")}</span>
+          <span>${t("单步工具入站截断", "Single-Step Tool Output Guards")}</span>
           <span class="pill pill-tier">${t("正交互补", "Complementary")}</span>
         </div>
         <div class="cmp-kv">
-          <div><strong>${t("职责切分", "Boundary")}</strong>：<span class="mono">context-mode</span>${t(" 拦截单次超大工具输出（&gt;8KB）；NOOA 统筹百轮全局水位、TTL 缓存保温与跨会话 ROI", " caps single large tool outputs (>8KB); NOOA governs multi-turn budget, TTL cache health, and cross-session ROI")}</div>
+          <div><strong>${t("职责边界", "Boundary")}</strong>${t("：入站守卫负责拦截单次超大工具返回；本插件统筹多轮全局水位、缓存有效期与跨会话接力损益", ": single-step guards cap oversized individual tool outputs; NOOA governs multi-turn budget, cache TTL health, and cross-session ROI")}</div>
         </div>
       </div>
     `;
@@ -296,8 +296,8 @@ function renderGlobalDetail() {
       ? g.checkpoints.map((cp, idx) => `
           <div class="step-item" data-global-cp="${idx}">
             <div class="step-head">
-              <span class="step-label"><strong>CP#${esc(cp.id)}</strong> · ${esc(cp.conversationId.slice(0, 8))}</span>
-              <span class="mono">${esc(cp.relayConversationId ? "Relay" : "Local")}</span>
+              <span class="step-label"><strong>${t("检查点", "CP")} #${esc(cp.id)}</strong> · ${esc(cp.conversationId.slice(0, 8))}</span>
+              <span class="mono">${esc(cp.relayConversationId ? t("已接力", "Relayed") : t("本地", "Local"))}</span>
             </div>
             <div class="step-sub"><span class="step-snippet">${esc(cp.goal)}</span><span class="step-open-hint">${t("查看原文", "View raw")}</span></div>
           </div>
@@ -308,8 +308,8 @@ function renderGlobalDetail() {
         const cp = g.checkpoints[Number(el.getAttribute("data-global-cp"))];
         if (!cp) return;
         openStaticTextModal({
-          title: `Checkpoint #${cp.id} · ${cp.conversationId.slice(0, 8)}`,
-          meta: `${cp.relayConversationId ? `Relay -> ${cp.relayConversationId.slice(0, 8)}` : "Local"} · ${cp.createdAt}`,
+          title: `${t("检查点", "Checkpoint")} #${cp.id} · ${cp.conversationId.slice(0, 8)}`,
+          meta: `${cp.relayConversationId ? `${t("已接力至", "Relayed ->")} ${cp.relayConversationId.slice(0, 8)}` : t("本地检查点", "Local")} · ${cp.createdAt}`,
           fullText: formatCheckpointModalText(cp)
         });
       });
@@ -341,7 +341,7 @@ async function jumpToSession(cid) {
 async function loadGlobal() {
   const roiCard = document.getElementById("global-roi-card");
   if (!state.globalData) {
-    roiCard.innerHTML = `<div class="empty">${t("正在汇总本地会话与 NOOA 数据库...", "Aggregating local sessions and NOOA DB...")}</div>`;
+    roiCard.innerHTML = `<div class="empty">${t("正在汇总本地会话与归档数据库...", "Aggregating local sessions and archive store...")}</div>`;
   }
   try {
     const [globalRes, cfgRes] = await Promise.all([
@@ -355,11 +355,11 @@ async function loadGlobal() {
     roiCard.innerHTML = `
       <div class="empty" style="text-align:left;padding:6px 4px;line-height:1.5;">
         <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t("全局视图数据加载失败", "Failed to load Global view")} (${esc(err?.message || "unknown")})</div>
-        <div>${t("若刚更新插件代码，后台 Sidecar 进程可能仍在运行旧版本路由：请在插件管理面板重新开关一次 NOOA Context 或重启窗口以重载后台进程。", "If the plugin was just updated, toggle NOOA Context in Plugins Manager or reload the window to restart the sidecar.")}</div>
+        <div>${t("若刚更新插件代码，后台侧边栏进程可能仍在运行旧版本路由：请在插件管理面板重新开关一次插件或重启窗口。", "If the plugin was just updated, toggle NOOA Context in Plugins Manager or reload the window to restart the sidecar.")}</div>
         <div style="margin-top:8px;"><button id="global-retry-btn">${t("重试加载", "Retry")}</button></div>
       </div>
     `;
-    document.getElementById("global-chart-wrap").innerHTML = `<div class="empty">${t("等待 /api/global 数据", "Waiting for /api/global")}</div>`;
+    document.getElementById("global-chart-wrap").innerHTML = `<div class="empty">${t("等待全局数据响应", "Waiting for /api/global")}</div>`;
     document.getElementById("global-detail-body").innerHTML = `<div class="empty">${t("暂无明细", "No details")}</div>`;
     const retryBtn = document.getElementById("global-retry-btn");
     if (retryBtn) retryBtn.addEventListener("click", () => loadGlobal());
@@ -452,8 +452,12 @@ try {
 } catch {}
 syncAllCardStates();
 
-let savedLang = "zh";
-try { savedLang = localStorage.getItem("nooa-lang") || "zh"; } catch {}
+let savedLang = "";
+try { savedLang = localStorage.getItem("nooa-lang") || ""; } catch {}
+if (savedLang !== "zh" && savedLang !== "en") {
+  const navLang = String((typeof navigator !== "undefined" && navigator.language) || "").toLowerCase();
+  savedLang = navLang.startsWith("zh") ? "zh" : "en";
+}
 let savedThemePref = "auto";
 try { savedThemePref = localStorage.getItem("nooa-theme-pref") || "auto"; } catch {}
 let savedPalette = "default";

@@ -44,7 +44,7 @@ function renderHero() {
     ? t("超提醒线未履约", "Over Notice (Unacked)")
     : effectiveColdOpportunity
       ? t("零成本冷窗", "Zero-Cost Cold Window")
-      : (state.lang === "en" ? (reg.key || "cruise") : reg.labelZh);
+      : (state.lang === "en" ? (reg.labelEn || "Warm Cruise") : (reg.labelZh || "热缓存巡航"));
   const regimePillCls =
     effectiveRegimeKey === "envelope_notice"
       ? "pill-danger"
@@ -71,8 +71,8 @@ function renderHero() {
   const staticPrefixPct = active > 0 && staticPrefix > 0 ? Math.min(100, Math.round((staticPrefix / active) * 100)) : 0;
   const prefixSplitTip = prefixPb
     ? t(
-        `（用户 Rules ~${fmtK(prefixPb.rulesTokens)} + Skills ~${fmtK(prefixPb.skillsTokens)} + 平台/MCP 残差 ~${fmtK(prefixPb.platformResidualTokens)}）`,
-        ` (Rules ~${fmtK(prefixPb.rulesTokens)} + Skills ~${fmtK(prefixPb.skillsTokens)} + Platform/MCP ~${fmtK(prefixPb.platformResidualTokens)})`
+        `（用户规则 ~${fmtK(prefixPb.rulesTokens)} + 技能摘要 ~${fmtK(prefixPb.skillsTokens)} + 宿主与工具残差 ~${fmtK(prefixPb.platformResidualTokens)}）`,
+        ` (Rules ~${fmtK(prefixPb.rulesTokens)} + Skills ~${fmtK(prefixPb.skillsTokens)} + Host/MCP ~${fmtK(prefixPb.platformResidualTokens)})`
       )
     : "";
   const activePreset = cfgObj.preset || thresholds.preset || "balanced";
@@ -86,8 +86,8 @@ function renderHero() {
   const missTip = isOrchestrator
     ? ["single", "planner", "executor"].map((role) => ({ role, track: tracks.find((track) => track.role === role) }))
       .filter(({ role, track }) => role === "planner" || role === "executor" || (track && track.totalMissTokens > 0))
-      .map(({ role, track }) => `${role === "single" ? "Single" : (role === "planner" ? "Plan" : "Exec")} ${fmtK(track?.totalMissTokens || 0)}`).join(" + ")
-    : t("累计未命中 Token", "Total uncached tokens");
+      .map(({ role, track }) => `${roleName(role)} ${fmtK(track?.totalMissTokens || 0)}`).join(" + ")
+    : t("累计未命中令牌", "Total uncached tokens");
   const prefixUnknown = s.sessionMode && s.sessionMode !== "single" && s.staticPrefixTokens == null;
   const compactCmd = buildCompactCommand(state.session, diag);
 
@@ -105,8 +105,8 @@ function renderHero() {
         const planTr = tracks.find((tr) => tr.role === "planner");
         const execTr = tracks.find((tr) => tr.role === "executor");
         const parts = [`${t("稳态命中", "Warm hit")} ${warmHitVal}%`, `${t("全程", "All")} ${s.sessionCacheHitPct ?? 0}%`];
-        if (planTr) parts.push(`Plan ${planTr.warmHitPct ?? "--"}%`);
-        if (execTr) parts.push(`Exec ${execTr.warmHitPct ?? "--"}%`);
+        if (planTr) parts.push(`${roleName("planner")} ${planTr.warmHitPct ?? "--"}%`);
+        if (execTr) parts.push(`${roleName("executor")} ${execTr.warmHitPct ?? "--"}%`);
         return parts.join(" · ");
       })()
     : t(
@@ -169,7 +169,7 @@ function renderHero() {
               <div class="micro-v" style="color:${warmHitColor}">${esc(warmHitVal)}%</div>
             </div>
             <div class="micro-box" title="${esc(missTip)}">
-              <div class="micro-k">${t("累计 Miss", "Miss")}</div>
+              <div class="micro-k">${t("累计未命中", "Total Miss")}</div>
               <div class="micro-v" style="color:${missColor}">${esc(fmtK(missTotal))}</div>
             </div>
             <div class="micro-box" title="${t(`静态前缀 ${staticPrefixPct}%${prefixSplitTip}`, `Static prefix ${staticPrefixPct}%${prefixSplitTip}`)}">
@@ -205,12 +205,12 @@ function renderHero() {
         const pack = await fetchJson(`/api/recovery-pack?conversationId=${encodeURIComponent(state.conversationId)}`);
         openStaticTextModal({
           title: t(
-            `会话交接摘要（已合并 ${pack.archiveCount} 条归档 · 0 Token）`,
+            `会话交接摘要（已合并 ${pack.archiveCount} 条归档 · 零令牌开销）`,
             `Session Handoff Pack (${pack.archiveCount} archives merged · 0 tokens)`
           ),
           meta: t(
-            `conversation ${state.conversationId.slice(0, 8)} · 本地免费生成`,
-            `conversation ${state.conversationId.slice(0, 8)} · generated locally`
+            `会话 ${state.conversationId.slice(0, 8)} · 本地生成`,
+            `Session ${state.conversationId.slice(0, 8)} · generated locally`
           ),
           fullText: pack.markdown || ""
         });

@@ -211,7 +211,7 @@ function handleStatus(args) {
     `- **Conversation**: \`${cid}\``,
     `- **Transcript**: ${stats.found ? `\`${stats.transcriptPath}\`` : "not found"}`,
     `- **Active Context**: **${stats.activeContextTokens.toLocaleString()}** tokens (${formatK(stats.activeContextTokens)}, variable=${formatK(s.variableTokens)}, ΔN_var=+${formatK(reg.deltaVarTokens)}, source: \`${stats.tokenSource}\`)`,
-    `- **Live Regime**: **${reg.labelZh}** (\`${reg.key}\`) — ${reg.reason}`,
+    `- **Live Regime**: **${reg.labelEn}** (\`${reg.key}\`) — ${reg.reasonEn}`,
     `- **Latest Turn**: model=\`${stats.latestModel || "unknown"}\`, step=${stats.latestStepIndex ?? "-"}, uncached=${stats.latestInputTokens.toLocaleString()}, cache_read=${stats.latestCacheReadTokens.toLocaleString()}, hit_rate=**${formatPct(stats.latestCacheHitRate)}**, idle=${s.idleSecondsNow}s, ttl=${ttlLabel}`,
     `- **Break-Even ROI**: stay_cost=**${formatK(be.stayCostTokens)}/turn**, K*=**${be.kStar} turns**${be.isColdNow ? ` (TTL cold: relay saves ~${formatK(be.coldSaveFirstTurnTokens)} on turn 1)` : ""}`,
     `- **Session Cache**: overall=**${formatPct(stats.sessionOverallHitRate)}**, warm_steady_state=**${formatPct(stats.sessionWarmHitRate)}** (${stats.plannerTurns} planner turns)`,

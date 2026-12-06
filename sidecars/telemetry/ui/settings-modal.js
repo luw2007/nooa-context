@@ -71,7 +71,7 @@ async function saveNooaConfigPatch(patch, closeAfter = false) {
       statusEl.style.display = "block";
       statusEl.style.color = "var(--nc-red)";
       statusEl.textContent = t(
-        `保存失败 (${err?.message || "unknown"})：请刷新或重启 NOOA 侧边栏进程`,
+        `保存失败（${err?.message || "未知错误"}）：请刷新或重启侧边栏进程`,
         `Save failed (${err?.message || "unknown"}): refresh or restart NOOA sidecar`
       );
     }
@@ -131,8 +131,8 @@ function renderSettingsModal() {
   const liveTtlSec = Number(thresholds.ttlSeconds) || Number(ttlMeta?.ttlSeconds) || 300;
   const ttlHintText = ttlMeta?.estimated
     ? t(
-        `当前模型 ${ttlMeta.matchedKey || ttlMeta.model || "unknown"}：动态估算 ${fmtTtlShort(liveTtlSec)}（${ttlMeta.sampleCount} 样本：${ttlMeta.warmCount}热/${ttlMeta.coldCount}冷）`,
-        `Current (${ttlMeta.matchedKey || ttlMeta.model || "unknown"}): estimated ${fmtTtlShort(liveTtlSec)} (${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm/${ttlMeta.coldCount} cold)`
+        `当前模型 ${ttlMeta.matchedKey || ttlMeta.model || "未知"}：动态估算 ${fmtTtlShort(liveTtlSec)}（${ttlMeta.sampleCount} 样本：${ttlMeta.warmCount} 热 / ${ttlMeta.coldCount} 冷）`,
+        `Current (${ttlMeta.matchedKey || ttlMeta.model || "unknown"}): estimated ${fmtTtlShort(liveTtlSec)} (${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm / ${ttlMeta.coldCount} cold)`
       )
     : curTtlMode === "manual"
       ? t(`当前使用手动固定档位：${fmtTtlShort(curTtl)}`, `Manual fixed TTL: ${fmtTtlShort(curTtl)}`)
@@ -181,7 +181,7 @@ function renderSettingsModal() {
         </div>
         <div class="settings-seg">
           <button type="button" data-settings-lang="zh" class="${state.lang !== "en" ? "active" : ""}">中文</button>
-          <button type="button" data-settings-lang="en" class="${state.lang === "en" ? "active" : ""}">EN</button>
+          <button type="button" data-settings-lang="en" class="${state.lang === "en" ? "active" : ""}">English</button>
         </div>
       </div>
       <div class="settings-row">
@@ -253,7 +253,7 @@ function renderSettingsModal() {
         </div>
       </div>
       <div class="fine-field">
-        <label>${t("5b. 云端缓存 TTL（默认从历史自动估算）", "5b. Cloud Cache TTL (auto-estimated from history)")}</label>
+        <label>${t("5b. 云端缓存有效期（默认从历史自动估算）", "5b. Cloud Cache TTL (auto-estimated from history)")}</label>
         <div class="ttl-seg">
           <button type="button" data-ttl-mode="auto" class="${curTtlMode === "auto" ? "active" : ""}">${t("自动估算", "Auto (History)")}</button>
           <button type="button" data-ttl-mode="manual" data-ttl-opt="300" class="${curTtlMode === "manual" && curTtl <= 600 ? "active" : ""}">${t("5 分钟 (300s)", "5m (300s)")}</button>

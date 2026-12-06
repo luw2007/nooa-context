@@ -493,10 +493,10 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(compactOut.terminationBehavior, "terminate");
     assert.match(compactOut.injectSteps[0].errorMessage.userMessage, /\/compact .*phase-1/);
 
-    // 2) /nc export writes scratch file, auto-copies, and terminates
+    // 2a) /nc export in pure English (lang="en")
     const exportDir = path.join(tmpDir, "export-art");
     const copiedTexts = [];
-    const exportOut = await handleSlashCommand(
+    const exportOutEn = await handleSlashCommand(
       {
         conversationId: cid,
         transcriptPath: tmpTranscript,
@@ -506,19 +506,39 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       },
       {
         dbPath: tmpDb,
+        lang: "en",
         copyToClipboard: (txt) => {
           copiedTexts.push(txt);
           return true;
         }
       }
     );
-    assert.equal(exportOut.terminationBehavior, "terminate");
+    assert.equal(exportOutEn.terminationBehavior, "terminate");
     const exportedFile = path.join(exportDir, "scratch", "nooa-context-export.md");
     assert.ok(fs.existsSync(exportedFile));
     assert.equal(copiedTexts.length, 1);
-    assert.match(exportOut.injectSteps[0].errorMessage.userMessage, /已复制到剪贴板/);
-    assert.match(exportOut.injectSteps[0].errorMessage.userMessage, /nooa-context-export\.md/);
+    assert.match(exportOutEn.injectSteps[0].errorMessage.userMessage, /Copied to Clipboard/);
+    assert.equal(/[\u4e00-\u9fff]/.test(exportOutEn.injectSteps[0].errorMessage.userMessage), false);
+    assert.match(exportOutEn.injectSteps[0].errorMessage.userMessage, /nooa-context-export\.md/);
     assert.match(fs.readFileSync(exportedFile, "utf8"), /Completed auth refactor/);
+
+    // 2b) /nc export in pure Chinese (lang="zh")
+    const exportOutZh = await handleSlashCommand(
+      {
+        conversationId: cid,
+        transcriptPath: tmpTranscript,
+        artifactDirectoryPath: exportDir,
+        invocationNum: 2,
+        lastUserInput: "/nc export"
+      },
+      {
+        dbPath: tmpDb,
+        lang: "zh",
+        copyToClipboard: () => true
+      }
+    );
+    assert.match(exportOutZh.injectSteps[0].errorMessage.userMessage, /已复制到剪贴板/);
+    assert.doesNotMatch(exportOutZh.injectSteps[0].errorMessage.userMessage, /0 Token\b/);
 
     // 3) /nooa-context new relays via mock ConversationService at 0 tokens
     const mockLs = http.createServer((req, res) => {

@@ -142,9 +142,24 @@ function computeSessionAlert({ telemetry, signalState }) {
   const turns = telemetry.turns || [];
   const lastTurn = turns[turns.length - 1];
   const reasons = [];
+  const reasonsEn = [];
 
   if (lastTurn?.isCacheBreak) {
-    reasons.push(`缓存断档 (${lastTurn.breakReason || "prefix_reset"})`);
+    const rawReason = lastTurn.breakReason || "prefix_reset";
+    const zhReason =
+      rawReason === "ttl_expired"
+        ? "缓存已过期"
+        : rawReason === "model_switch"
+          ? "模型切换"
+          : "前缀失效";
+    const enReason =
+      rawReason === "ttl_expired"
+        ? "TTL expired"
+        : rawReason === "model_switch"
+          ? "model switch"
+          : "prefix reset";
+    reasons.push(`缓存断档（${zhReason}）`);
+    reasonsEn.push(`Cache break (${enReason})`);
   }
   const lastTrack = (s.tracks || []).find((tr) => tr.lastTurnIndex === lastTurn?.turnIndex) ||
     (s.tracks || []).find((tr) => (s.sessionMode === "orchestrator" ? tr.role === lastTurn?.role : tr.model === lastTurn?.model));
@@ -159,16 +174,19 @@ function computeSessionAlert({ telemetry, signalState }) {
     lastTurn.hitPct < 60 &&
     (lastTurn.prefixRetentionPct === null || lastTurn.prefixRetentionPct < 60)
   ) {
-    reasons.push(`缓存命中率低 (${lastTurn.hitPct}%)`);
+    reasons.push(`缓存命中率低（${lastTurn.hitPct}%）`);
+    reasonsEn.push(`Low cache hit (${lastTurn.hitPct}%)`);
   }
   if (s.regime?.envelopeExceeded) {
     reasons.push("已超软提醒线");
+    reasonsEn.push("Over soft notice");
   }
   if ((signalState?.consecutiveUnacked || 0) >= 1) {
-    reasons.push(`履约未确认 (${signalState.consecutiveUnacked}次)`);
+    reasons.push(`提醒未响应（${signalState.consecutiveUnacked} 次）`);
+    reasonsEn.push(`Unacknowledged signal (${signalState.consecutiveUnacked}x)`);
   }
 
-  return reasons.length > 0 ? { level: "warn", reasons } : null;
+  return reasons.length > 0 ? { level: "warn", reasons, reasonsEn } : null;
 }
 
 function attachConversationMeta(list) {
@@ -297,7 +315,8 @@ function serializePublicConfig(cfg) {
     ttlSeconds: cfg.ttlSeconds,
     cooldownTurns: cfg.cooldownTurns,
     maxRetries: cfg.maxRetries,
-    paused: Boolean(cfg.paused)
+    paused: Boolean(cfg.paused),
+    lang: cfg.lang || null
   };
 }
 
@@ -479,7 +498,8 @@ function handleItems(query = {}, hostConversationId = null) {
       q: typeof query.q === "string" ? query.q : "",
       sort: query.sort === "step" ? "step" : "tokens",
       page: query.page ? Number.parseInt(String(query.page), 10) : 1,
-      pageSize: query.pageSize ? Number.parseInt(String(query.pageSize), 10) : 12
+      pageSize: query.pageSize ? Number.parseInt(String(query.pageSize), 10) : 12,
+      lang: query.lang === "zh" ? "zh" : "en"
     })
   };
 }

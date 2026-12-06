@@ -94,7 +94,27 @@ function trackTimer(track) {
     : NaN;
   if (!Number.isFinite(idle)) return { cold: true, label: "--" };
   const left = Math.max(0, ttl - idle);
-  return { cold: idle >= ttl, label: idle >= ttl ? `cold ${Math.floor(idle / 60)}m` : `warm ${fmtCountdown(left)}` };
+  return {
+    cold: idle >= ttl,
+    label: idle >= ttl
+      ? t(`已冷 ${Math.floor(idle / 60)}m`, `cold ${Math.floor(idle / 60)}m`)
+      : t(`热态 ${fmtCountdown(left)}`, `warm ${fmtCountdown(left)}`)
+  };
+}
+
+function roleName(role) {
+  if (role === "planner") return t("规划", "Plan");
+  if (role === "executor") return t("执行", "Exec");
+  return t("单轨", "Single");
+}
+
+function localizeTransition(tr) {
+  if (!tr) return "";
+  if (tr === "manual_model_switch") return t("手动切换模型", "Model switch");
+  if (tr === "orchestrator_handoff") return t("规划↔执行交接", "Plan↔Exec handoff");
+  if (tr === "executor_model_change") return t("执行模型变更", "Executor model change");
+  if (tr === "implicit_model_switch") return t("模型切换", "Model switch");
+  return tr;
 }
 
 function segLabel(seg) {
@@ -105,14 +125,22 @@ function segLabel(seg) {
 function localizeAlertReason(reason) {
   const s = String(reason || "");
   if (state.lang !== "en") return s;
-  let m = s.match(/^缓存断档\s*\((.+)\)$/);
+  let m = s.match(/^缓存断档[（(](.+)[)）]$/);
   if (m) return `Cache break (${m[1]})`;
-  m = s.match(/^缓存命中率低\s*\((.+)\)$/);
+  m = s.match(/^缓存命中率低[（(](.+)[)）]$/);
   if (m) return `Low cache hit (${m[1]})`;
-  if (s === "已超软提醒线") return "Over notice line";
-  m = s.match(/^履约未确认\s*\((\d+)次\)$/);
-  if (m) return `Unacked signal (${m[1]}x)`;
+  if (s === "已超软提醒线") return "Over soft notice";
+  m = s.match(/^(?:履约未确认|提醒未响应)[（(](\d+)\s*次[)）]$/);
+  if (m) return `Unacknowledged signal (${m[1]}x)`;
   return s;
+}
+
+function formatAlertReasons(alertObj) {
+  if (!alertObj) return [];
+  if (state.lang === "en" && Array.isArray(alertObj.reasonsEn) && alertObj.reasonsEn.length > 0) {
+    return alertObj.reasonsEn;
+  }
+  return Array.isArray(alertObj.reasons) ? alertObj.reasons.map(localizeAlertReason) : [];
 }
 
 function langIconSvg() {
@@ -170,7 +198,7 @@ function applyStaticI18n() {
   const langBtn = document.getElementById("lang-toggle-btn");
   if (langBtn) {
     langBtn.innerHTML = langIconSvg();
-    langBtn.title = t("语言：中文 · 点击切换为 English", "Language: English · Click to switch to 中文");
+    langBtn.title = t("当前语言：简体中文（点击切换英文）", "Language: English (Click to switch to Chinese)");
     langBtn.setAttribute("aria-label", langBtn.title);
   }
   syncAppearanceBtn();
@@ -222,7 +250,7 @@ function applyStaticI18n() {
 
   setText("tab-compose-btn", "构成", "Mix");
   if (!state.request?.found) {
-    setText("req-card-title", "Turn -", "Turn -");
+    setText("req-card-title", "轮次 -", "Turn -");
     setText("tab-diagnose-btn", "诊断", "Diagnose");
     setText("tab-delta-btn", "新增", "Delta");
     setText("tab-top-btn", "大体积", "Top");
@@ -256,6 +284,7 @@ function applyLang(lang = state.lang, persist = false) {
   state.lang = lang === "en" ? "en" : "zh";
   if (persist) {
     try { localStorage.setItem("nooa-lang", state.lang); } catch {}
+    postJson("/api/config", { scope: "global", lang: state.lang }).catch(() => {});
   }
   applyStaticI18n();
   applyTheme(state.themePref, false);
@@ -265,7 +294,11 @@ function applyLang(lang = state.lang, persist = false) {
   if (state.session) {
     renderHero();
     renderChart();
-    renderRequestPanel();
+    if (state.drillFilter?.category === "system_prefix" && typeof fetchDrillPage === "function") {
+      fetchDrillPage();
+    } else {
+      renderRequestPanel();
+    }
   }
   if (state.globalData) {
     renderGlobalView();
@@ -332,7 +365,7 @@ function renderPaletteMenu() {
     </div>
     <div class="palette-menu-head">
       <span>${t("配色方案", "Color Palette")}</span>
-      <span class="mono">MIT</span>
+      <span class="mono">${t("开源配色", "MIT")}</span>
     </div>
     ${COLOR_PALETTES.map((p) => {
       const active = p.id === state.palette;
@@ -482,8 +515,8 @@ function buildCompactCommand(sessionData, diag) {
       : `${cmdPrefix} Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
   }
   return dupNames
-    ? `${cmdPrefix} 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-    : `${cmdPrefix} 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
+    ? `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
+    : `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
 }
 
 function formatCheckpointModalText(cp) {
@@ -495,12 +528,12 @@ function formatCheckpointModalText(cp) {
   const archiveTags = Array.isArray(p.archive_tags) ? p.archive_tags : (cp.archiveTags || []);
   const nextAction = p.next_action || cp.nextAction || "";
   return [
-    `[Goal]\n${cp.goal || p.goal || ""}`,
-    invariants.length ? `[Verified Invariants]\n${invariants.map((v) => `- ${v}`).join("\n")}` : "",
-    ruledOut.length ? `[Ruled Out]\n${ruledOut.map((v) => `- ${v}`).join("\n")}` : "",
-    changedFiles.length ? `[Changed Files]\n${changedFiles.map((v) => `- ${v}`).join("\n")}` : "",
-    archiveTags.length ? `[Archive Tags]\n${archiveTags.join(", ")}` : "",
-    nextAction ? `[Next Action]\n${nextAction}` : ""
+    `${t("[目标]", "[Goal]")}\n${cp.goal || p.goal || ""}`,
+    invariants.length ? `${t("[已验证不变量]", "[Verified Invariants]")}\n${invariants.map((v) => `- ${v}`).join("\n")}` : "",
+    ruledOut.length ? `${t("[已排除路径]", "[Ruled Out]")}\n${ruledOut.map((v) => `- ${v}`).join("\n")}` : "",
+    changedFiles.length ? `${t("[已修改文件]", "[Changed Files]")}\n${changedFiles.map((v) => `- ${v}`).join("\n")}` : "",
+    archiveTags.length ? `${t("[关联归档标签]", "[Archive Tags]")}\n${archiveTags.join(", ")}` : "",
+    nextAction ? `${t("[下一步行动]", "[Next Action]")}\n${nextAction}` : ""
   ].filter(Boolean).join("\n\n");
 }
 

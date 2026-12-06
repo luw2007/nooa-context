@@ -8,8 +8,8 @@
   "logo": "assets/logo.svg",
   "description": "Cache-safe model-driven context management & quantifiable telemetry for Antigravity IDE (inspired by NVIDIA NOOA, arXiv:2611.34147): dynamic cache TTL estimation, SQLite FTS5 milestone archiving, zero-token slash commands, and clean checkpoint relay.",
   "suggestedPrompts": [
-    "用 NOOA Context 检查当前会话的活跃上下文水位、动态 TTL 与 Prompt Cache 命中率",
-    "将当前阶段性调研结论归档到 NOOA Context 并附带原始文件行号指针",
-    "用 NOOA Context 生成合并历史归档的检查点（Checkpoint）以便干净接力或压缩"
+    "Inspect live active context tokens, dynamic cache TTL, and Prompt Cache hit rate with NOOA Context",
+    "Archive current research milestones to NOOA Context with file:line source pointers",
+    "Create an LSM-merged NOOA Context checkpoint for clean session relay or compaction"
   ]
 }

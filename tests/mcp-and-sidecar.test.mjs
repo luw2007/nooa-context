@@ -76,6 +76,18 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
 
     const rulesSize = fs.statSync(path.join(PLUGIN_DIR, "rules", "AGENTS.md")).size;
     assert.ok(rulesSize < 2048, `rules/AGENTS.md (${rulesSize} B) should stay concise (<2048 B)`);
+
+    // Language purity: English manifests, skills, rules, and README.md must not mix Chinese prose
+    for (const enRel of ["plugin.json", "rules/AGENTS.md", "skills/nooa-context/SKILL.md", "docs/CACHE_ANALYSIS.md"]) {
+      const txt = fs.readFileSync(path.join(PLUGIN_DIR, enRel), "utf8");
+      assert.equal(/[\u4e00-\u9fff]/.test(txt), false, `${enRel} should be pure English without mixed Chinese`);
+    }
+    const readmeEn = fs
+      .readFileSync(path.join(PLUGIN_DIR, "README.md"), "utf8")
+      .replace("[简体中文](./README.zh-CN.md)", "");
+    assert.equal(/[\u4e00-\u9fff]/.test(readmeEn), false, "README.md body should be pure English");
+    const readmeZh = fs.readFileSync(path.join(PLUGIN_DIR, "README.zh-CN.md"), "utf8");
+    assert.match(readmeZh, /\[English\]\(\.\/README\.md\)/);
   });
 
   it("handles MCP stdio lifecycle, all 4 tools, and ConversationService relay", async () => {
@@ -222,7 +234,9 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
         arguments: { conversation_id: "e2e-conv", transcript_path: tmpTranscript }
       });
       assert.match(status.result.content[0].text, /23,400/);
+      assert.match(status.result.content[0].text, /Warm Cruise/);
       assert.match(status.result.content[0].text, /milestone-1/);
+      assert.equal(/[\u4e00-\u9fff]/.test(status.result.content[0].text), false, "MCP nooa_status must be pure English");
     } finally {
       child.kill();
       mockLs.close();
@@ -476,6 +490,18 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       ).json();
       assert.equal(itemsRes.found, true);
       assert.ok(Array.isArray(itemsRes.items));
+
+      const sysItemsEn = await (
+        await fetch(`http://127.0.0.1:${port}/api/items?${cq}turn=1&category=system_prefix&lang=en`)
+      ).json();
+      assert.equal(sysItemsEn.found, true);
+      assert.equal(/[\u4e00-\u9fff]/.test(sysItemsEn.items[0]?.preview || ""), false);
+
+      const sysItemsZh = await (
+        await fetch(`http://127.0.0.1:${port}/api/items?${cq}turn=1&category=system_prefix&lang=zh`)
+      ).json();
+      assert.equal(sysItemsZh.found, true);
+      assert.match(sysItemsZh.items[0]?.preview || "", /静态前缀基座占用约/);
 
       const searchItems = await (
         await fetch(`http://127.0.0.1:${port}/api/items?${cq}turn=1&category=all&q=Accept`)

@@ -29,8 +29,8 @@ function renderChart() {
     if (mode === "orchestrator") {
       const tracks = state.session?.summary?.tracks || [];
       trackBar.innerHTML = [
-        ["planner", "Plan", "plan", "var(--nc-cyan)"],
-        ["executor", "Exec", "exec", "var(--nc-purple)"]
+        ["planner", roleName("planner"), "plan", "var(--nc-cyan)"],
+        ["executor", roleName("executor"), "exec", "var(--nc-purple)"]
       ].map(([role, label, cls, dotColor]) => {
         const track = tracks.find((item) => item.role === role);
         const timer = trackTimer(track);
@@ -38,7 +38,7 @@ function renderChart() {
         const isDimmed = Boolean(activeFilter && activeFilter !== role);
         const hitText = track?.lastHitPct != null ? `${track.lastHitPct}%` : "--";
         const tip = track
-          ? `${label} · ${track.model || "unknown"} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label} (${t("点击筛选，再次点击恢复混合", "Click to filter, click again for mixed")})`
+          ? `${label} · ${track.model || t("未知模型", "unknown")} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label}（${t("点击筛选，再次点击恢复混合", "Click to filter, click again for mixed")}）`
           : label;
         return `<button type="button" data-track="${role}" aria-pressed="${isActive}" class="track-tag track-tag-${cls}${isActive ? " active" : ""}${isDimmed ? " dimmed" : ""}" title="${esc(tip)}"><i class="dot" style="background:${dotColor}"></i><span>${label}</span><span class="mono track-tag-pct">${esc(hitText)}</span></button>`;
       }).join("");
@@ -317,11 +317,11 @@ function renderChart() {
         tooltipEl.innerHTML = `
           <div class="dm-tooltip-head">
             <i class="dot" style="background:${dotColor}"></i>
-            <span>Turn #${item.turnIndex}${multi ? ` · ${item.role === "planner" ? "Plan" : item.role === "executor" ? "Exec" : "Single"}` : ""}</span>
+            <span>${t("轮次", "Turn")} #${item.turnIndex}${multi ? ` · ${roleName(item.role)}` : ""}</span>
             ${exactTime ? `<span class="mono" style="color:var(--nc-cyan);margin-left:3px;">${esc(exactTime)}</span>` : ""}
           </div>
-          <div class="dm-tooltip-sub">${esc(fmtK(item.activeTokens))} · <span style="color:${hitSpanColor};font-weight:600;">Hit ${esc(item.hitPct)}%${multi && item.prefixRetentionPct != null ? ` (Prefix ${esc(item.prefixRetentionPct)}%)` : ""}</span> · Δ ${esc(deltaStr)} · Out ${esc(fmtK(item.outputTokens))}</div>
-          <div class="dm-tooltip-sub" style="color:var(--nc-text);opacity:0.82;">${esc(item.model || "unknown")}${multi && item.transition ? ` · ${esc(item.transition)}` : ""}</div>
+          <div class="dm-tooltip-sub">${esc(fmtK(item.activeTokens))} · <span style="color:${hitSpanColor};font-weight:600;">${t("命中", "Hit")} ${esc(item.hitPct)}%${multi && item.prefixRetentionPct != null ? ` (${t("前缀", "Prefix")} ${esc(item.prefixRetentionPct)}%)` : ""}</span> · ${t("增量", "Δ")} ${esc(deltaStr)} · ${t("输出", "Out")} ${esc(fmtK(item.outputTokens))}</div>
+          <div class="dm-tooltip-sub" style="color:var(--nc-text);opacity:0.82;">${esc(item.model || t("未知模型", "unknown"))}${multi && item.transition ? ` · ${esc(localizeTransition(item.transition))}` : ""}</div>
         `;
         tooltipEl.style.left = `${clampedLeft.toFixed(1)}px`;
         tooltipEl.style.top = `${rawTop.toFixed(1)}px`;
@@ -599,7 +599,7 @@ function syncAllCardStates() {
     const total = state.session?.turns?.length || 0;
     const chartCollapsed = Boolean(state.collapsedCards["chart-card"]);
     chartHint.textContent = chartCollapsed
-      ? (state.selectedTurn ? `Turn ${state.selectedTurn}/${total}` : t("已收起", "Collapsed"))
+      ? (state.selectedTurn ? `${t("轮次", "Turn")} ${state.selectedTurn}/${total}` : t("已收起", "Collapsed"))
       : (total > 0 ? `${total} ${t("轮", "turns")}` : "");
   }
 }

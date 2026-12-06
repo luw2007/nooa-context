@@ -294,10 +294,14 @@ describe("transcript & breakdown engine", () => {
     assert.ok(dupReq.diagnostics.reclaimableTokens > 0);
     assert.equal(dupReq.diagnostics.subagentOffloads, 1);
 
-    // system_prefix returns synthetic explanation item
+    // system_prefix returns synthetic explanation item in pure English or pure Chinese
     const sys = buildCategoryItemsPage(p, { turnNumber: 2, category: "system_prefix" });
     assert.equal(sys.totalItems, 1);
     assert.match(sys.items[0].preview, /Static Prefix/);
+    assert.equal(/[\u4e00-\u9fff]/.test(sys.items[0].preview), false);
+
+    const sysZh = buildCategoryItemsPage(p, { turnNumber: 2, category: "system_prefix", lang: "zh" });
+    assert.match(sysZh.items[0].preview, /静态前缀基座占用约/);
 
     // Chunked full content loading
     const c1 = getStepFullContent(p, 2, { offset: 0, limit: 500 });

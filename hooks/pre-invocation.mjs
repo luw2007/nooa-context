@@ -100,12 +100,28 @@ function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, ma
   }
 }
 
-function buildCompactInstruction(archives, duplicateReads) {
-  const archTagsStr = archives.map((a) => a.tag).slice(0, 4).join(", ") || "无";
+function buildCompactInstruction(archives, duplicateReads, lang = "en") {
+  const isZh = lang === "zh";
+  const archTagsStr = archives.map((a) => a.tag).slice(0, 4).join(", ") || (isZh ? "无" : "none");
   const dupNames = (duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
+  if (isZh) {
+    return dupNames
+      ? `/compact 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
+      : `/compact 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
+  }
   return dupNames
-    ? `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-    : `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
+    ? `/compact Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
+    : `/compact Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
+}
+
+function detectSlashLang({ optionsLang, cfgLang, rawInput, lastUserInputStep }) {
+  if (optionsLang === "zh" || optionsLang === "en") return optionsLang;
+  if (cfgLang === "zh" || cfgLang === "en") return cfgLang;
+  const sample = `${rawInput || ""}\n${lastUserInputStep?.content || ""}`;
+  if (/[\u4e00-\u9fff]/.test(sample)) return "zh";
+  const sysLocale = String(process.env.NOOA_CTX_LANG || process.env.LC_ALL || process.env.LANG || "").toLowerCase();
+  if (sysLocale.startsWith("zh")) return "zh";
+  return "en";
 }
 
 function inspectTrailingTranscript(transcriptPath) {
@@ -227,6 +243,13 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     const latestCheckpoint = store.getLatestCheckpoint(conversationId);
 
     const copyFn = typeof options.copyToClipboard === "function" ? options.copyToClipboard : copyTextToClipboard;
+    const isZh =
+      detectSlashLang({
+        optionsLang: options.lang,
+        cfgLang: cfg.lang,
+        rawInput,
+        lastUserInputStep
+      }) === "zh";
 
     if (parsed.command === "compact") {
       let duplicateReads = [];
@@ -235,17 +258,21 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         const breakdown = buildRequestBreakdown(resolvedPath, lastTurn?.turnIndex, { config: cfg });
         duplicateReads = breakdown?.diagnostics?.duplicateReads || [];
       }
-      const compactCmd = buildCompactInstruction(archives, duplicateReads);
+      const compactCmd = buildCompactInstruction(archives, duplicateReads, isZh ? "zh" : "en");
       const copied = copyFn(compactCmd);
-      const copyHint = copied
-        ? `已自动复制到剪贴板，直接 ${pasteKeyHint()} + 回车即可执行：`
-        : `请复制下方 /compact 指令并发送：`;
-      const text = [
-        `[NOOA Context Compact | 0 Token · 活跃上下文 ${formatK(activeTokens)} · 归档 ${archives.length} 条]`,
-        copyHint,
-        ``,
-        compactCmd
-      ].join("\n");
+      const text = isZh
+        ? [
+            `[NOOA 上下文压缩 · 零令牌拦截 · 活跃上下文 ${formatK(activeTokens)} · 已归档 ${archives.length} 条]`,
+            copied ? `已自动复制到剪贴板，直接按 ${pasteKeyHint()} 并回车即可执行：` : `请复制下方指令并发送：`,
+            ``,
+            compactCmd
+          ].join("\n")
+        : [
+            `[NOOA Context Compact · 0 Tokens · Active ${formatK(activeTokens)} · ${archives.length} Archives]`,
+            copied ? `Copied to clipboard — press ${pasteKeyHint()} and Enter to run:` : `Copy and send the command below:`,
+            ``,
+            compactCmd
+          ].join("\n");
       return buildZeroTokenUserMarkdown(text);
     }
 
@@ -266,11 +293,17 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         markdown: packMarkdown
       });
       const copied = copyFn(packMarkdown);
-      const lines = [
-        `[NOOA Context 导出完成 | 0 Token · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}]`,
-        exportPath ? `文件：${exportPath}` : `状态：本地生成（未写入文件）`,
-        copied ? `直接 ${pasteKeyHint()} 即可粘贴完整交接包。` : `\n${packMarkdown}`
-      ];
+      const lines = isZh
+        ? [
+            `[NOOA 交接包导出完成 · 零令牌拦截 · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}]`,
+            exportPath ? `文件：${exportPath}` : `状态：已在本地生成（未写入文件）`,
+            copied ? `直接按 ${pasteKeyHint()} 即可粘贴完整交接包。` : `\n${packMarkdown}`
+          ]
+        : [
+            `[NOOA Context Export Complete · 0 Tokens · ${archives.length} Archives Merged${copied ? " · Copied to Clipboard" : ""}]`,
+            exportPath ? `File: ${exportPath}` : `Status: Generated in memory`,
+            copied ? `Press ${pasteKeyHint()} to paste the full handoff pack.` : `\n${packMarkdown}`
+          ];
       return buildZeroTokenUserMarkdown(lines.join("\n"));
     }
 
@@ -318,11 +351,17 @@ export async function handleSlashCommand(payload = {}, options = {}) {
               });
               store.recordSignalAck(conversationId, variableTokens);
             } catch {}
-            const text = [
-              `[NOOA Context 已新开对话 | 0 Token · 已合并 ${archives.length} 条归档]`,
-              `新对话：conversation://${newId}`,
-              `源会话：${conversationId.slice(0, 8)}（活跃上下文 ${formatK(activeTokens)}）`
-            ].join("\n");
+            const text = isZh
+              ? [
+                  `[NOOA 已新开接力对话 · 零令牌拦截 · 已合并 ${archives.length} 条归档]`,
+                  `新对话：conversation://${newId}`,
+                  `源会话：${conversationId.slice(0, 8)}（活跃上下文 ${formatK(activeTokens)}）`
+                ].join("\n")
+              : [
+                  `[NOOA Context Relay Started · 0 Tokens · ${archives.length} Archives Merged]`,
+                  `New Conversation: conversation://${newId}`,
+                  `Source Session: ${conversationId.slice(0, 8)} (active context ${formatK(activeTokens)})`
+                ].join("\n");
             return buildZeroTokenUserMarkdown(text);
           }
         }
@@ -336,16 +375,27 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       markdown: packMarkdown
     });
     const copied = copyFn(packMarkdown);
-    const reason =
-      !lsAddress || !csrfToken
-        ? "当前 Hook 环境未注入 ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN"
-        : "调用 ConversationService/CreateConversation 失败";
-    const lines = [
-      `[NOOA Context 新开对话已回退为本地交接包 | 0 Token${copied ? " · 已复制到剪贴板" : ""}]`,
-      `原因：${reason}`,
-      fallbackPath ? `文件：${fallbackPath}` : "",
-      copied ? `直接在新对话中 ${pasteKeyHint()} 粘贴交接包即可继续。` : `\n${packMarkdown}`
-    ].filter(Boolean);
+    const reason = isZh
+      ? (!lsAddress || !csrfToken
+          ? "当前钩子环境未注入宿主语言服务地址或凭证"
+          : "调用宿主新开会话接口失败")
+      : (!lsAddress || !csrfToken
+          ? "ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN is unavailable in hook environment"
+          : "ConversationService/CreateConversation request failed");
+    const lines = (isZh
+      ? [
+          `[NOOA 新开对话已回退为本地交接包 · 零令牌拦截${copied ? " · 已复制到剪贴板" : ""}]`,
+          `原因：${reason}`,
+          fallbackPath ? `文件：${fallbackPath}` : "",
+          copied ? `直接在新对话中按 ${pasteKeyHint()} 粘贴交接包即可继续。` : `\n${packMarkdown}`
+        ]
+      : [
+          `[NOOA Context Relay Fallback · 0 Tokens${copied ? " · Copied to Clipboard" : ""}]`,
+          `Reason: ${reason}`,
+          fallbackPath ? `File: ${fallbackPath}` : "",
+          copied ? `Open a new conversation and press ${pasteKeyHint()} to paste the handoff pack.` : `\n${packMarkdown}`
+        ]
+    ).filter(Boolean);
     return buildZeroTokenUserMarkdown(lines.join("\n"));
   } finally {
     if (ownsStore) {

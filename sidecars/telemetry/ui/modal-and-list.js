@@ -60,15 +60,15 @@ function openStepModal(item) {
   if (!item) return;
   const sizeKb = item.rawBytes ? `${(item.rawBytes / 1024).toFixed(1)} KB` : "";
   const title = item.stepIndex >= 0 ? `#${item.stepIndex} · ${item.label}` : item.label;
-  const metaParts = [item.category || "step"];
-  if (item.tokens != null) metaParts.push(`${fmtK(item.tokens)} tokens`);
+  const metaParts = [item.category || t("步骤", "step")];
+  if (item.tokens != null) metaParts.push(t(`${fmtK(item.tokens)} 令牌`, `${fmtK(item.tokens)} tokens`));
   if (sizeKb) metaParts.push(sizeKb);
 
   if (item.stepIndex < 0) {
     openStaticTextModal({
       title,
       meta: metaParts.join(" · "),
-      fullText: item.preview || "(empty)"
+      fullText: item.preview || t("（空）", "(empty)")
     });
     return;
   }
@@ -103,7 +103,7 @@ async function loadMoreStepChunk(isInitial = false) {
     const start = isInitial ? 0 : modalState.nextOffset;
     const chunk = modalState.staticFullText.slice(start, start + MODAL_CHUNK_LIMIT);
     if (isInitial) {
-      textEl.textContent = chunk || "(empty)";
+      textEl.textContent = chunk || t("（空）", "(empty)");
     } else {
       textEl.textContent += chunk;
     }
@@ -135,7 +135,7 @@ async function loadMoreStepChunk(isInitial = false) {
       return;
     }
     if (isInitial) {
-      textEl.textContent = res.content || "(empty)";
+      textEl.textContent = res.content || t("（空）", "(empty)");
     } else {
       textEl.textContent += res.content || "";
     }
@@ -204,7 +204,7 @@ function renderStepListHtml(items) {
   }
   return items.map((it, idx) => {
     const sizeKb = it.rawBytes ? `${(it.rawBytes / 1024).toFixed(1)} KB` : "";
-    const snippet = String(it.preview || "(empty)").replace(/\s+/g, " ").trim();
+    const snippet = String(it.preview || t("（空）", "(empty)")).replace(/\s+/g, " ").trim();
     const hint = it.stepIndex < 0
       ? t("查看说明", "View note")
       : `${sizeKb ? `${sizeKb} · ` : ""}${t("查看原文", "View raw")}`;
@@ -288,7 +288,8 @@ async function fetchDrillPage(restoreFocus = false) {
       category: state.drillFilter.category || "all",
       sort: state.drillFilter.sort || "tokens",
       page: String(state.drillFilter.page || 1),
-      pageSize: "12"
+      pageSize: "12",
+      lang: state.lang
     });
     if (state.drillFilter.toolName) {
       q.set("toolName", state.drillFilter.toolName);
@@ -306,7 +307,7 @@ async function fetchDrillPage(restoreFocus = false) {
       body.innerHTML = `
         <div class="empty" style="text-align:left;padding:8px;">
           <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t(`下钻「${esc(title)}」失败`, `Failed to inspect "${esc(title)}"`)} (${esc(err?.message || "unknown")})</div>
-          <div>${t("后台 Sidecar 进程可能仍在运行旧版本路由，请在 Plugins Manager 开关一次 NOOA Context 后重试。", "The background sidecar may be running an older route. Toggle NOOA Context in Plugins Manager and retry.")}</div>
+          <div>${t("后台侧边栏进程可能仍在运行旧版本路由，请在插件管理面板重新开关一次插件后重试。", "The background sidecar may be running an older route. Toggle NOOA Context in Plugins Manager and retry.")}</div>
           <div style="margin-top:8px;"><button id="drill-err-back-btn">${t("返回构成", "Back to Mix")}</button></div>
         </div>
       `;
@@ -326,7 +327,8 @@ async function fetchTopPage(restoreFocus = false) {
       category: "all",
       sort: state.topSort || "tokens",
       page: String(state.topPage || 1),
-      pageSize: "12"
+      pageSize: "12",
+      lang: state.lang
     });
     if (state.topQuery) {
       q.set("q", state.topQuery);

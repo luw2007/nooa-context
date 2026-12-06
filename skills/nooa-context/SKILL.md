@@ -11,7 +11,7 @@ description: Cache-safe model-driven context management for Antigravity IDE (ins
 
 When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (case-insensitive), `hooks/pre-invocation.mjs` intercepts `new` (alias `relay`), `compact`, and `export` locally at **0 tokens / 0 reads** before calling the model (and auto-copies `compact` / `export` outputs to the system clipboard when available). If the hook is disabled or bypassed, execute the matching action below using the current `conversation_id` and `artifact_dir`:
 
-1. **`/nooa-context new`** *(alias: `relay`)* — **Start a clean new conversation** (mirrors the Sidecar UI "新开对话 / Relay" button):
+1. **`/nooa-context new`** *(alias: `relay`)* — **Start a clean new conversation** (mirrors the Sidecar UI `Relay` button):
    - Call `nooa_checkpoint` with `relay: true`, `conversation_id`, `artifact_dir` (if available), and accurate current-session `goal`, `verified_invariants`, `ruled_out`, `changed_files`, and `next_action` (all historical `nooa_archive` milestones are auto-merged).
    - If relay succeeds, reply concisely with a clickable link to the new conversation: `[Open New Conversation](conversation://<new-conversation-id>)`, plus the checkpoint ID and merged archive count.
    - If relay fails or is unavailable, state the reason and present the generated checkpoint markdown block so the user can paste it into a new conversation.
@@ -20,7 +20,7 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
    - Call `nooa_status` (for current archive tags) and `nooa_checkpoint` with `relay: false` so current progress and invariants are safely persisted before compaction.
    - Because `/compact` is a built-in user-only slash command that the agent cannot invoke directly, output a single ready-to-paste `/compact ...` command block anchored on the saved checkpoint and NOOA archive tags (e.g., `/compact Preserve goal, verified invariants, and next action from NOOA checkpoint #<id> and archives [<tags>]; fold redundant reads and raw tool logs.`), in the user's language, so the user can run it immediately.
 
-3. **`/nooa-context export`** — **Export a handoff pack** (mirrors the Sidecar UI "导出 / Export" button):
+3. **`/nooa-context export`** — **Export a handoff pack** (mirrors the Sidecar UI `Export` button):
    - Call `nooa_checkpoint` with `relay: false`, `conversation_id`, and `artifact_dir` (so `<artifact_dir>/scratch/nooa-context-checkpoint.md` is written and all SQLite LSM archives are auto-merged).
    - Return a clickable link to the exported file (`file://<path>`) and include the complete exported markdown handoff pack in a fenced code block for one-click copying.
 
@@ -48,6 +48,7 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 - `NOOA_CTX_MAX_RETRIES`: Maximum retries per signal episode after cooldown (default: `1`).
 - `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`: Target warm cache hit rate watermark percentage for UI & chart alerts (default: `90`).
 - `NOOA_CTX_PAUSED`: Set `"true"` to mute `PreInvocation` governance signals (default: `false`).
+- `NOOA_CTX_LANG`: Override slash-command & Sidecar UI language (`"en"` or `"zh"`; auto-detected from locale/input when unset).
 - `NOOA_CTX_DB_PATH`: Override SQLite database path (default: `$PLUGIN_DATA/nooa-context.db` or `~/.nooa-context/nooa-context.db`).
 
 ## Sidecar Telemetry UI

@@ -5,7 +5,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
   const reqTitleEl = document.getElementById("req-card-title");
 
   if (!req || !req.found || !req.turn) {
-    if (reqTitleEl) reqTitleEl.textContent = "Turn -";
+    if (reqTitleEl) reqTitleEl.textContent = t("轮次 -", "Turn -");
     body.innerHTML = `<div class="empty">${t("暂无模型请求记录", "No model requests yet")}</div>`;
     syncAllCardStates();
     return;
@@ -16,10 +16,12 @@ function renderRequestPanel(restoreSearchFocus = false) {
   const timeSuffix = turnTime ? ` · ${turnTime}` : "";
 
   if (reqTitleEl) {
-    reqTitleEl.textContent = `Turn #${turn.turnIndex}${timeSuffix}`;
+    reqTitleEl.textContent = `${t("轮次", "Turn")} #${turn.turnIndex}${timeSuffix}`;
     if (state.session?.summary?.sessionMode && state.session.summary.sessionMode !== "single") {
-      const role = turn.role === "planner" ? "Plan" : turn.role === "executor" ? "Exec" : "Single";
-      reqTitleEl.insertAdjacentHTML("beforeend", ` <span class="role-badge role-${role.toLowerCase()}" title="${esc(turn.model || "")}">[${role}] ${esc(shortModelName(turn.model))}</span>${turn.transition ? ` <span class="switch-badge" title="${esc(turn.transition)}">${esc(turn.transition)}</span>` : ""}`);
+      const roleCls = turn.role === "planner" ? "plan" : turn.role === "executor" ? "exec" : "single";
+      const roleLbl = roleName(turn.role);
+      const trLbl = localizeTransition(turn.transition);
+      reqTitleEl.insertAdjacentHTML("beforeend", ` <span class="role-badge role-${roleCls}" title="${esc(turn.model || "")}">[${esc(roleLbl)}] ${esc(shortModelName(turn.model))}</span>${trLbl ? ` <span class="switch-badge" title="${esc(trLbl)}">${esc(trLbl)}</span>` : ""}`);
     }
   }
 
@@ -59,7 +61,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
 
     const capHeaderHtml = `
       <div class="compose-cap-row">
-        <span>${t("已用", "Used")} <strong class="mono${isOverflow ? " compose-overflow" : ""}">${esc(fmtK(activeTokens))}</strong> / <button type="button" class="compose-max-btn mono" id="compose-max-btn" title="${t("点击在设置中调整 Max Token 上限", "Click to adjust Max Token window in Settings")}">${esc(fmtK(maxTokens))}</button> <span class="mono${isOverflow ? " compose-overflow" : ""}">(${esc(usedPct)}%${isOverflow ? ` · ${t("超上限", "Over Max")}` : ""})</span></span>
+        <span>${t("已用", "Used")} <strong class="mono${isOverflow ? " compose-overflow" : ""}">${esc(fmtK(activeTokens))}</strong> / <button type="button" class="compose-max-btn mono" id="compose-max-btn" title="${t("点击在设置中调整上下文窗口上限", "Click to adjust Max Token window in Settings")}">${esc(fmtK(maxTokens))}</button> <span class="mono${isOverflow ? " compose-overflow" : ""}">(${esc(usedPct)}%${isOverflow ? ` · ${t("超上限", "Over Max")}` : ""})</span></span>
         <span>${isOverflow
           ? `<span class="mono" style="color:var(--nc-amber)">${t(`按当前缩放 · 1格≈${fmtK(cellUnitTokens)}`, `Scaled to active · ~${fmtK(cellUnitTokens)}/cell`)}</span>`
           : `${t("剩余", "Free")} <span class="mono">${esc(fmtK(remainingTokens))} (${esc(remainingPct)}%)</span> · <span class="mono">${t(`1格≈${fmtK(cellUnitTokens)}`, `~${fmtK(cellUnitTokens)}/cell`)}</span>`}</span>
@@ -89,7 +91,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
         const lbl = segLabel(s);
         const winPct = segWinPct(s);
         return `
-        <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}" title="${t(`占 Max 上限 ${winPct}% · 占当前请求 ${s.sharePct}%`, `${winPct}% of max window · ${s.sharePct}% of active request`)}">
+        <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}" title="${t(`占窗口上限 ${winPct}% · 占当前请求 ${s.sharePct}%`, `${winPct}% of max window · ${s.sharePct}% of active request`)}">
           <span><i class="dot" style="background:${s.color}"></i> ${esc(lbl)}</span>
           <span class="mono">${esc(fmtK(s.tokens))} (${esc(winPct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
         </div>
@@ -329,20 +331,20 @@ function renderRequestPanel(restoreSearchFocus = false) {
       <div class="micro-k" style="margin-bottom:5px;">${t(`重复文件读取 (${esc(diag.duplicateReads.length)}) · 点击查看最重步原文`, `Duplicate File Reads (${esc(diag.duplicateReads.length)}) · click for heaviest`)}</div>
       ${dupHtml}
 
-      <div class="micro-k" style="margin:8px 0 5px;">${t(`大体积单步驻留 (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})`, `Oversized Steps (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})`)}</div>
+      <div class="micro-k" style="margin:8px 0 5px;">${t(`大体积单步驻留（&ge;2.5K，共 ${esc(diag.oversizedSteps.length)} 项）`, `Oversized Steps (&ge;2.5K tokens, ${esc(diag.oversizedSteps.length)})`)}</div>
       ${diag.oversizedSteps.length > 0 ? renderStepListHtml(diag.oversizedSteps) : `<div class="empty" style="padding:6px 0;">${t("无超大单步驻留", "No oversized steps")}</div>`}
 
       <div class="micro-k" style="margin:8px 0 5px;">${t("本会话缓存中断归因", "Session Cache Break Causes")}</div>
       <div class="micro-grid">
         <div class="micro-box"><div class="micro-k">${t("模型切换", "Model Switch")}</div><div class="micro-v">${esc(brk.modelSwitch)}</div></div>
-        <div class="micro-box"><div class="micro-k">${(() => { const ttlLabel = fmtTtlShort(state.session?.thresholds?.ttlSeconds || 300); return t(`${ttlLabel} TTL 过期`, `${ttlLabel} TTL Expired`); })()}</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
+        <div class="micro-box"><div class="micro-k">${(() => { const ttlLabel = fmtTtlShort(state.session?.thresholds?.ttlSeconds || 300); return t(`${ttlLabel} 缓存过期`, `${ttlLabel} TTL Expired`); })()}</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
         <div class="micro-box"><div class="micro-k">${t("前缀失效", "Prefix Reset")}</div><div class="micro-v">${esc(brk.prefixInvalidated)}</div></div>
       </div>
     `;
 
     const normalHandoffs = state.session?.summary?.normalHandoffCount ?? state.session?.summary?.orchestratorHandoffCount ?? 0;
     const brokenHandoffs = state.session?.summary?.brokenHandoffCount || 0;
-    if (normalHandoffs > 0 || brokenHandoffs > 0) body.insertAdjacentHTML("afterbegin", `<div class="track-note">${t(`正常 Plan ↔ Exec 接力 ${normalHandoffs} 次（非缓存中断）`, `${normalHandoffs} normal Plan ↔ Exec handoffs (not cache breaks)`)}${brokenHandoffs > 0 ? t(`（另有 ${brokenHandoffs} 次交接断档已计入中断）`, ` (${brokenHandoffs} broken handoffs counted as breaks)`) : ""}</div>`);
+    if (normalHandoffs > 0 || brokenHandoffs > 0) body.insertAdjacentHTML("afterbegin", `<div class="track-note">${t(`正常规划↔执行交接 ${normalHandoffs} 次（非缓存中断）`, `${normalHandoffs} normal Plan ↔ Exec handoffs (not cache breaks)`)}${brokenHandoffs > 0 ? t(`（另有 ${brokenHandoffs} 次交接断档已计入中断）`, ` (${brokenHandoffs} broken handoffs counted as breaks)`) : ""}</div>`);
     if (diag.oversizedSteps.length > 0) {
       attachStepListHandlers(body, diag.oversizedSteps);
     }
@@ -382,11 +384,11 @@ function renderRequestPanel(restoreSearchFocus = false) {
     const cpHtml = cp
       ? `
           <div class="step-item" data-nooa-cp="1">
-            <div class="step-head"><strong>Checkpoint #${esc(cp.id)} (${t("LSM 合成", "LSM Merged")})</strong><span class="mono">${esc(cp.createdAt)}</span></div>
+            <div class="step-head"><strong>${t("检查点", "Checkpoint")} #${esc(cp.id)}（${t("已合并归档", "LSM Merged")}）</strong><span class="mono">${esc(cp.createdAt)}</span></div>
             <div class="step-sub"><span class="step-snippet">${esc(cp.goal)}</span><span class="step-open-hint">${t("查看原文", "View raw")}</span></div>
           </div>
         `
-      : `<div class="empty">${t("暂无 Checkpoint", "No checkpoints yet")}</div>`;
+      : `<div class="empty">${t("暂无检查点", "No checkpoints yet")}</div>`;
     const archHtml = nooaArchives.length > 0
       ? nooaArchives.map((a, idx) => `
           <div class="step-item" data-nooa-arch="${idx}">
@@ -397,14 +399,14 @@ function renderRequestPanel(restoreSearchFocus = false) {
             <div class="step-sub"><span class="step-snippet">${esc(a.summary)}</span><span class="step-open-hint">${t("查看原文", "View raw")}</span></div>
           </div>
         `).join("")
-      : `<div class="empty">${t("暂无 NOOA 里程碑归档", "No milestone archives yet")}</div>`;
+      : `<div class="empty">${t("暂无里程碑归档", "No milestone archives yet")}</div>`;
     body.innerHTML = sigHtml + cpHtml + archHtml;
     const cpEl = body.querySelector("[data-nooa-cp]");
     if (cpEl && cp) {
       cpEl.addEventListener("click", () => {
         openStaticTextModal({
-          title: `Checkpoint #${cp.id}`,
-          meta: `created ${cp.createdAt}`,
+          title: `${t("检查点", "Checkpoint")} #${cp.id}`,
+          meta: `${t("创建于", "Created")} ${cp.createdAt}`,
           fullText: formatCheckpointModalText(cp)
         });
       });
@@ -415,8 +417,8 @@ function renderRequestPanel(restoreSearchFocus = false) {
         if (!a) return;
         openStaticTextModal({
           title: `[${a.tag}] ${a.scope || ""}`,
-          meta: `NOOA Archive · ${a.createdAt}`,
-          fullText: `${a.summary || ""}\n\n[Raw Pointers]\n${(a.rawPointers || []).join("\n") || "(none)"}`
+          meta: `${t("归档于", "Archived")} ${a.createdAt}`,
+          fullText: `${a.summary || ""}\n\n${t("[原始指针]", "[Raw Pointers]")}\n${(a.rawPointers || []).join("\n") || t("（无）", "(none)")}`
         });
       });
     });
@@ -473,7 +475,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
     const start = (state.deltaPage - 1) * pageSize;
     const slice = req.deltaItems.slice(start, start + pageSize);
     body.innerHTML = `
-      ${req.deltaBaselineTurnIndex != null && req.deltaBaselineTurnIndex !== turn.turnIndex - 1 ? `<div class="track-note">${t("同轨增量基线", "Same-track delta baseline")}: Turn #${esc(req.deltaBaselineTurnIndex)}${t("（非上一全局轮次）", " (not the previous global turn)")}</div>` : ""}
+      ${req.deltaBaselineTurnIndex != null && req.deltaBaselineTurnIndex !== turn.turnIndex - 1 ? `<div class="track-note">${t("同轨增量基线：轮次", "Same-track delta baseline: Turn")} #${esc(req.deltaBaselineTurnIndex)}${t("（非上一全局轮次）", " (not the previous global turn)")}</div>` : ""}
       ${renderStepListHtml(slice)}
       ${totalItems > pageSize ? renderPagerHtml(state.deltaPage, totalPages, totalItems) : ""}
     `;
