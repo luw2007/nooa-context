@@ -284,7 +284,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
       <div class="micro-k" style="margin:8px 0 5px;">${t("本会话缓存中断归因", "Session Cache Break Causes")}</div>
       <div class="micro-grid">
         <div class="micro-box"><div class="micro-k">${t("模型切换", "Model Switch")}</div><div class="micro-v">${esc(brk.modelSwitch)}</div></div>
-        <div class="micro-box"><div class="micro-k">${t("5m TTL 过期", "TTL Expired")}</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
+        <div class="micro-box"><div class="micro-k">${(() => { const ttlLabel = fmtTtlShort(state.session?.thresholds?.ttlSeconds || 300); return t(`${ttlLabel} TTL 过期`, `${ttlLabel} TTL Expired`); })()}</div><div class="micro-v">${esc(brk.ttlExpired)}</div></div>
         <div class="micro-box"><div class="micro-k">${t("前缀失效", "Prefix Reset")}</div><div class="micro-v">${esc(brk.prefixInvalidated)}</div></div>
       </div>
     `;

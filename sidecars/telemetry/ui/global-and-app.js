@@ -223,7 +223,7 @@ function renderGlobalDetail() {
             const ackStr = m.signalsSent > 0 ? `${m.signalsAcked}/${m.signalsSent} (${m.complianceRatePct}%)` : t("无信号", "0 sig");
             return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-top:1px solid var(--nc-border);padding-top:4px;margin-top:4px;">
               <span class="mono" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(m.model)}">${esc(m.model)}</span>
-              <span class="mono" style="font-size:10.5px;color:var(--nc-muted);white-space:nowrap;">${m.sessions}${t("会", "s")} · ${t("命中", "Hit")} ${esc(m.warmHitPct)}% · ${t("均峰", "Peak")} ${esc(fmtK(m.avgPeakTokens))} · ${t("履约", "Ack")} ${esc(ackStr)}</span>
+              <span class="mono" style="font-size:10.5px;color:var(--nc-muted);white-space:nowrap;">${m.sessions}${t("会", "s")} · ${t("命中", "Hit")} ${esc(m.warmHitPct)}% · ${t("均峰", "Peak")} ${esc(fmtK(m.avgPeakTokens))} · ${t("履约", "Ack")} ${esc(ackStr)} · TTL ${m.ttlMeta?.estimated ? "~" : ""}${esc(fmtTtlShort(m.estimatedTtlSeconds || 300))}</span>
             </div>`;
           }).join("")}
         </div>
@@ -398,12 +398,11 @@ async function loadSession() {
 document.getElementById("mode-session-btn").addEventListener("click", () => setMode("session"));
 document.getElementById("mode-global-btn").addEventListener("click", () => setMode("global"));
 document.getElementById("lang-toggle-btn").addEventListener("click", toggleLang);
-document.getElementById("palette-toggle-btn").addEventListener("click", (e) => {
+document.getElementById("theme-toggle-btn").addEventListener("click", (e) => {
   e.stopPropagation();
   if (state.convPickerOpen) setConvDropdownOpen(false);
   setPaletteMenuOpen(!state.paletteMenuOpen);
 });
-document.getElementById("theme-toggle-btn").addEventListener("click", cycleTheme);
 document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
 document.getElementById("settings-modal-close-btn").addEventListener("click", closeSettingsModal);
 document.getElementById("settings-modal-backdrop").addEventListener("click", (e) => {

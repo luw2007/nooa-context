@@ -255,6 +255,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
         "/ui/base.css",
         "/ui/components.css",
         "/ui/core.js",
+        "/ui/conv-picker.js",
         "/ui/hero.js",
         "/ui/chart.js",
         "/ui/modal-and-list.js",

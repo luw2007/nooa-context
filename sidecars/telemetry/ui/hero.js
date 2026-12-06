@@ -49,6 +49,7 @@ async function saveNooaConfigPatch(patch, closeAfter = false) {
     if (res?.config) {
       state.globalConfig = res.config;
     }
+    state.pendingTtlMode = null;
     state.pendingTtlSec = null;
     if (payload.clearSessionOverride) {
       state.cfgScope = "global";
@@ -79,6 +80,7 @@ async function saveNooaConfigPatch(patch, closeAfter = false) {
 
 async function openSettingsModal() {
   state.settingsOpen = true;
+  state.pendingTtlMode = null;
   state.pendingTtlSec = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (!state.session?.nooa?.config && !state.globalConfig) {
@@ -93,6 +95,7 @@ async function openSettingsModal() {
 
 function closeSettingsModal() {
   state.settingsOpen = false;
+  state.pendingTtlMode = null;
   state.pendingTtlSec = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (backdrop) backdrop.classList.add("hidden");
@@ -121,7 +124,21 @@ function renderSettingsModal() {
   const curColdTok = cfgObj.minColdReclaimTokens ?? thresholds.minColdReclaimTokens ?? 30000;
   const curCooldown = cfgObj.cooldownTurns ?? thresholds.cooldownTurns ?? 8;
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
-  const curTtl = state.pendingTtlSec ?? cfgObj.ttlSeconds ?? thresholds.ttlSeconds ?? 300;
+  const curTtlMode = state.pendingTtlMode ?? cfgObj.ttlMode ?? thresholds.ttlMode ?? "auto";
+  const curTtl = state.pendingTtlSec ?? cfgObj.ttlSeconds ?? 300;
+  const ttlMeta = state.session?.summary?.ttl || thresholds.ttlMeta || null;
+  const liveTtlSec = Number(thresholds.ttlSeconds) || Number(ttlMeta?.ttlSeconds) || 300;
+  const ttlHintText = ttlMeta?.estimated
+    ? t(
+        `当前模型 ${ttlMeta.matchedKey || ttlMeta.model || "unknown"}：动态估算 ${fmtTtlShort(liveTtlSec)}（${ttlMeta.sampleCount} 样本：${ttlMeta.warmCount}热/${ttlMeta.coldCount}冷）`,
+        `Current (${ttlMeta.matchedKey || ttlMeta.model || "unknown"}): estimated ${fmtTtlShort(liveTtlSec)} (${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm/${ttlMeta.coldCount} cold)`
+      )
+    : curTtlMode === "manual"
+      ? t(`当前使用手动固定档位：${fmtTtlShort(curTtl)}`, `Manual fixed TTL: ${fmtTtlShort(curTtl)}`)
+      : t(
+          `当前历史样本不足（${ttlMeta?.sampleCount || 0} 条），回退默认 ${fmtTtlShort(curTtl)}`,
+          `Insufficient history (${ttlMeta?.sampleCount || 0} samples), using fallback ${fmtTtlShort(curTtl)}`
+        );
   const presetDesc = presetMap[activePreset]
     ? presetMap[activePreset].desc
     : t(
@@ -231,11 +248,13 @@ function renderSettingsModal() {
         </div>
       </div>
       <div class="fine-field">
-        <label>${t("5b. 云端缓存 TTL 档位（需匹配模型服务端真实 TTL）", "5b. Cloud Cache TTL (match provider TTL)")}</label>
+        <label>${t("5b. 云端缓存 TTL（默认从历史自动估算）", "5b. Cloud Cache TTL (auto-estimated from history)")}</label>
         <div class="ttl-seg">
-          <button type="button" data-ttl-opt="300" class="${curTtl <= 600 ? "active" : ""}">${t("标准 5 分钟 (300s)", "Standard 5m (300s)")}</button>
-          <button type="button" data-ttl-opt="3600" class="${curTtl > 600 ? "active" : ""}">${t("扩展 1 小时 (3600s)", "Extended 1h (3600s)")}</button>
+          <button type="button" data-ttl-mode="auto" class="${curTtlMode === "auto" ? "active" : ""}">${t("自动估算", "Auto (History)")}</button>
+          <button type="button" data-ttl-mode="manual" data-ttl-opt="300" class="${curTtlMode === "manual" && curTtl <= 600 ? "active" : ""}">${t("5 分钟 (300s)", "5m (300s)")}</button>
+          <button type="button" data-ttl-mode="manual" data-ttl-opt="3600" class="${curTtlMode === "manual" && curTtl > 600 ? "active" : ""}">${t("1 小时 (3600s)", "1h (3600s)")}</button>
         </div>
+        <span class="settings-row-hint" style="margin-top:3px;">${esc(ttlHintText)}</span>
       </div>
     </div>
 
@@ -280,9 +299,14 @@ function renderSettingsModal() {
       if (pid) saveNooaConfigPatch({ preset: pid }, false);
     });
   });
-  bodyEl.querySelectorAll("[data-ttl-opt]").forEach((btn) => {
+  bodyEl.querySelectorAll("[data-ttl-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.pendingTtlSec = Number(btn.getAttribute("data-ttl-opt")) || 300;
+      const mode = btn.getAttribute("data-ttl-mode") === "manual" ? "manual" : "auto";
+      state.pendingTtlMode = mode;
+      const opt = Number(btn.getAttribute("data-ttl-opt"));
+      if (mode === "manual" && Number.isFinite(opt) && opt >= 60) {
+        state.pendingTtlSec = opt;
+      }
       renderSettingsModal();
     });
   });
@@ -304,7 +328,8 @@ function renderSettingsModal() {
         minColdReclaimTokens: readK("cfg-cold-k", 0),
         cacheHitWatermarkPct: Number.isFinite(wm) ? Math.max(1, Math.min(100, Math.round(wm))) : undefined,
         cooldownTurns: Number.isFinite(cd) ? Math.max(2, Math.min(30, Math.round(cd))) : undefined,
-        ttlSeconds: curTtl
+        ttlMode: curTtlMode,
+        ...(curTtlMode === "manual" ? { ttlSeconds: curTtl } : {})
       };
       saveNooaConfigPatch(patch, true);
     });

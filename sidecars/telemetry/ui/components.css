@@ -414,7 +414,7 @@
 .fine-field input:focus { outline: none; border-color: var(--nc-cyan); }
 .ttl-seg {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
 .ttl-seg button {
@@ -781,13 +781,45 @@
   right: 0;
   top: calc(100% + 5px);
   z-index: 60;
-  min-width: 174px;
+  min-width: 196px;
   background: var(--nc-surface);
   border: 1px solid var(--nc-border);
   border-radius: 8px;
   box-shadow: var(--nc-modal-shadow);
-  padding: 4px;
+  padding: 5px;
 }
+.theme-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 2px;
+  margin-bottom: 6px;
+  background: var(--nc-surface-2);
+  border: 1px solid var(--nc-border);
+  border-radius: 6px;
+}
+.theme-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 4px;
+  background: transparent;
+  color: var(--nc-muted);
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-mode-btn:hover { color: var(--nc-text); }
+.theme-mode-btn.active {
+  background: var(--nc-surface);
+  border-color: var(--nc-cyan);
+  color: var(--nc-cyan);
+  font-weight: 600;
+}
+.theme-mode-btn svg { width: 11px; height: 11px; flex-shrink: 0; }
 .palette-menu-head {
   font-size: 9.5px;
   color: var(--nc-muted);

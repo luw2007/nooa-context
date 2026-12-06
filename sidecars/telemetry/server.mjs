@@ -15,6 +15,7 @@ import { buildGlobalOverview } from "../../lib/global-stats.mjs";
 import { formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
+import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HTML_FILE = path.join(__dirname, "index.html");
@@ -23,6 +24,7 @@ const UI_ASSETS = Object.freeze({
   "/ui/base.css": { file: "ui/base.css", contentType: "text/css; charset=utf-8" },
   "/ui/components.css": { file: "ui/components.css", contentType: "text/css; charset=utf-8" },
   "/ui/core.js": { file: "ui/core.js", contentType: "application/javascript; charset=utf-8" },
+  "/ui/conv-picker.js": { file: "ui/conv-picker.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/hero.js": { file: "ui/hero.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/chart.js": { file: "ui/chart.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/modal-and-list.js": { file: "ui/modal-and-list.js", contentType: "application/javascript; charset=utf-8" },
@@ -143,9 +145,9 @@ function computeSessionAlert({ telemetry, signalState }) {
   if (lastTurn?.isCacheBreak) {
     reasons.push(`缓存断档 (${lastTurn.breakReason || "prefix_reset"})`);
   }
-  const ttlSec = telemetry.thresholds?.ttlSeconds || 300;
   const lastTrack = (s.tracks || []).find((tr) => tr.lastTurnIndex === lastTurn?.turnIndex) ||
     (s.tracks || []).find((tr) => (s.sessionMode === "orchestrator" ? tr.role === lastTurn?.role : tr.model === lastTurn?.model));
+  const ttlSec = lastTrack?.ttlSeconds || telemetry.thresholds?.ttlSeconds || 300;
   const idleExpiredNow = (lastTrack?.idleSecondsNow ?? s.idleSecondsNow ?? 0) >= ttlSec;
   if (
     s.totalTurns >= 2 &&
@@ -170,6 +172,10 @@ function computeSessionAlert({ telemetry, signalState }) {
 
 function attachConversationMeta(list) {
   const maxInspect = 30;
+  let ttlIndex = null;
+  try {
+    ttlIndex = buildModelTtlIndex({ conversations: list, cachePath: getTtlCachePath(store.dbPath) });
+  } catch {}
   return list.map((item, idx) => {
     const cid = item.conversationId;
     let hasSessionOverride = false;
@@ -180,7 +186,12 @@ function attachConversationMeta(list) {
       hasSessionOverride = Boolean(cfg.hasSessionOverride);
       if (idx < maxInspect && item.transcriptPath) {
         const signalState = store.getSignalState(cid);
-        const telemetry = buildSessionTelemetry(item.transcriptPath, { config: cfg, signalState });
+        const telemetry = buildSessionTelemetry(item.transcriptPath, {
+          config: cfg,
+          signalState,
+          ttlIndex,
+          dbPath: store.dbPath
+        });
         alert = computeSessionAlert({ telemetry, signalState });
         totalMissTokens = telemetry.summary?.totalMissTokens || 0;
       }
@@ -281,6 +292,7 @@ function serializePublicConfig(cfg) {
     dupReclaimTokens: cfg.dupReclaimTokens,
     minColdReclaimTokens: cfg.minColdReclaimTokens,
     cacheHitWatermarkPct: cfg.cacheHitWatermarkPct,
+    ttlMode: cfg.ttlMode || "auto",
     ttlSeconds: cfg.ttlSeconds,
     cooldownTurns: cfg.cooldownTurns,
     maxRetries: cfg.maxRetries,
@@ -303,7 +315,7 @@ function handleSession(query = {}, hostConversationId = null) {
     latestCheckpoint = store.getLatestCheckpoint(conversationId);
   } catch {}
 
-  const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState });
+  const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
   const alert = computeSessionAlert({ telemetry, signalState });
 
   return {
@@ -362,7 +374,7 @@ function handleRecoveryPack(query = {}, hostConversationId = null) {
   const { conversationId, transcriptPath } = resolveTargetConversation(query, hostConversationId);
   const cfg = loadNooaConfig({ conversationId });
   const signalState = store.getSignalState(conversationId);
-  const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState });
+  const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
   const archives = store.listArchivesAsc(conversationId);
   const latestCheckpoint = store.getLatestCheckpoint(conversationId);
   const markdown = buildRecoveryPackMarkdown({

@@ -7,6 +7,7 @@ import { loadNooaConfig } from "./lib/config.mjs";
 import { extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveTranscriptPath } from "./lib/transcript.mjs";
+import { formatTtlShort } from "./lib/ttl-estimator.mjs";
 
 const store = new NooaContextStore();
 let currentSessionId =
@@ -189,8 +190,9 @@ function handleStatus(args) {
   });
   const cfg = loadNooaConfig({ conversationId: cid });
   const signalState = store.getSignalState(cid);
-  const stats = analyzeTranscript(resolvedPath, { ttlMs: cfg.ttlSeconds * 1000 });
-  const telemetry = buildSessionTelemetry(resolvedPath, { config: cfg, signalState });
+  const telemetry = buildSessionTelemetry(resolvedPath, { config: cfg, signalState, dbPath: store.dbPath });
+  const effectiveTtlSec = telemetry.thresholds?.ttlSeconds || cfg.ttlSeconds;
+  const stats = analyzeTranscript(resolvedPath, { ttlMs: effectiveTtlSec * 1000 });
   const archives = store.listArchives({ conversationId: cid, limit: 10 });
   const latestCheckpoint = store.getLatestCheckpoint(cid);
 
@@ -203,13 +205,14 @@ function handleStatus(args) {
       ? `${signalState.totalSignalsAcked}/${signalState.totalSignalsSent} (${((signalState.totalSignalsAcked / signalState.totalSignalsSent) * 100).toFixed(0)}%)`
       : "no signals yet";
 
+  const ttlLabel = `${formatTtlShort(effectiveTtlSec)} (${s.ttl?.source || "fallback"})`;
   const lines = [
     `## NOOA Context Status`,
     `- **Conversation**: \`${cid}\``,
     `- **Transcript**: ${stats.found ? `\`${stats.transcriptPath}\`` : "not found"}`,
     `- **Active Context**: **${stats.activeContextTokens.toLocaleString()}** tokens (${formatK(stats.activeContextTokens)}, variable=${formatK(s.variableTokens)}, ΔN_var=+${formatK(reg.deltaVarTokens)}, source: \`${stats.tokenSource}\`)`,
     `- **Live Regime**: **${reg.labelZh}** (\`${reg.key}\`) — ${reg.reason}`,
-    `- **Latest Turn**: model=\`${stats.latestModel || "unknown"}\`, step=${stats.latestStepIndex ?? "-"}, uncached=${stats.latestInputTokens.toLocaleString()}, cache_read=${stats.latestCacheReadTokens.toLocaleString()}, hit_rate=**${formatPct(stats.latestCacheHitRate)}**, idle=${s.idleSecondsNow}s`,
+    `- **Latest Turn**: model=\`${stats.latestModel || "unknown"}\`, step=${stats.latestStepIndex ?? "-"}, uncached=${stats.latestInputTokens.toLocaleString()}, cache_read=${stats.latestCacheReadTokens.toLocaleString()}, hit_rate=**${formatPct(stats.latestCacheHitRate)}**, idle=${s.idleSecondsNow}s, ttl=${ttlLabel}`,
     `- **Break-Even ROI**: stay_cost=**${formatK(be.stayCostTokens)}/turn**, K*=**${be.kStar} turns**${be.isColdNow ? ` (TTL cold: relay saves ~${formatK(be.coldSaveFirstTurnTokens)} on turn 1)` : ""}`,
     `- **Session Cache**: overall=**${formatPct(stats.sessionOverallHitRate)}**, warm_steady_state=**${formatPct(stats.sessionWarmHitRate)}** (${stats.plannerTurns} planner turns)`,
     `- **Compliance & Envelope**: acked=${compRate}, soft_envelope=${envLabel}, model_window=${formatK(cfg.modelWindowTokens)}`

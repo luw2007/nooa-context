@@ -69,14 +69,32 @@ function shortModelName(model) {
   return String(model || "unknown").replace(/^gemini-4-/, "");
 }
 
+function fmtTtlShort(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 60) return `${s}s`;
+  const mins = s / 60;
+  if (s % 60 === 0) return `${mins}m`;
+  if (s % 30 === 0) return `${mins.toFixed(1)}m`;
+  return `${Math.floor(s / 60)}m${s % 60}s`;
+}
+
+function fmtCountdown(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
 function trackTimer(track) {
-  const ttl = Number(state.session?.thresholds?.ttlSeconds) || 300;
+  const ttl = Number(track?.ttlSeconds) || Number(state.session?.thresholds?.ttlSeconds) || 300;
   const idle = track?.lastCreatedAt
     ? Math.max(0, Math.floor((Date.now() - new Date(track.lastCreatedAt).getTime()) / 1000))
     : NaN;
   if (!Number.isFinite(idle)) return { cold: true, label: "--" };
   const left = Math.max(0, ttl - idle);
-  return { cold: idle >= ttl, label: idle >= ttl ? `cold ${Math.floor(idle / 60)}m` : `warm ${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` };
+  return { cold: idle >= ttl, label: idle >= ttl ? `cold ${Math.floor(idle / 60)}m` : `warm ${fmtCountdown(left)}` };
 }
 
 function segLabel(seg) {
@@ -106,7 +124,7 @@ function refreshIconSvg() {
 }
 
 function settingsIconSvg() {
-  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>`;
+  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`;
 }
 
 function chevronIconSvg() {
@@ -155,13 +173,7 @@ function applyStaticI18n() {
     langBtn.title = t("语言：中文 · 点击切换为 English", "Language: English · Click to switch to 中文");
     langBtn.setAttribute("aria-label", langBtn.title);
   }
-  const paletteBtn = document.getElementById("palette-toggle-btn");
-  if (paletteBtn) {
-    const curPal = COLOR_PALETTES.find((p) => p.id === state.palette) || COLOR_PALETTES[0];
-    paletteBtn.innerHTML = paletteIconSvg();
-    paletteBtn.title = t(`配色：${curPal.zh} · 点击切换`, `Palette: ${curPal.en} · Click to switch`);
-    paletteBtn.setAttribute("aria-label", paletteBtn.title);
-  }
+  syncAppearanceBtn();
   renderPaletteMenu();
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
@@ -268,6 +280,20 @@ function toggleLang() {
   applyLang(state.lang === "en" ? "zh" : "en", true);
 }
 
+function syncAppearanceBtn() {
+  const btn = document.getElementById("theme-toggle-btn");
+  if (!btn) return;
+  const curPal = COLOR_PALETTES.find((p) => p.id === state.palette) || COLOR_PALETTES[0];
+  const modeLabel = state.themePref === "auto"
+    ? t(`跟随(${detectAppTheme() === "light" ? "浅色" : "深色"})`, `Auto (${detectAppTheme() === "light" ? "Light" : "Dark"})`)
+    : state.themePref === "light"
+      ? t("浅色", "Light")
+      : t("深色", "Dark");
+  btn.innerHTML = paletteIconSvg();
+  btn.title = t(`外观：${modeLabel} · ${curPal.zh} · 点击切换`, `Appearance: ${modeLabel} · ${curPal.en} · Click to switch`);
+  btn.setAttribute("aria-label", btn.title);
+}
+
 function applyTheme(pref = state.themePref, persist = false) {
   const normalized = pref === "light" || pref === "dark" ? pref : "auto";
   const prevEffective = state.effectiveTheme;
@@ -277,22 +303,9 @@ function applyTheme(pref = state.themePref, persist = false) {
   if (persist) {
     try { localStorage.setItem("nooa-theme-pref", normalized); } catch {}
   }
-  const btn = document.getElementById("theme-toggle-btn");
-  if (btn) {
-    const label = normalized === "auto"
-      ? t("跟随", "Auto")
-      : normalized === "light"
-        ? t("浅色", "Light")
-        : t("深色", "Dark");
-    const appMode = detectAppTheme() === "light" ? t("浅色", "Light") : t("深色", "Dark");
-    btn.innerHTML = themeIconSvg(normalized);
-    btn.title = normalized === "auto"
-      ? t(`主题：跟随应用 (${appMode}) · 点击切换`, `Theme: Auto (${appMode}) · Click to switch`)
-      : t(`主题：已固定为${label} · 点击切换`, `Theme: ${label} · Click to switch`);
-    btn.setAttribute("aria-label", btn.title);
-  }
+  syncAppearanceBtn();
+  renderPaletteMenu();
   if (prevEffective !== state.effectiveTheme) {
-    renderPaletteMenu();
     if (state.session) renderChart();
     if (state.globalData) renderGlobalChart(state.globalData.chartSessions || []);
   }
@@ -305,7 +318,18 @@ function renderPaletteMenu() {
   const menu = document.getElementById("palette-menu");
   if (!menu) return;
   const modeKey = state.effectiveTheme === "light" ? "light" : "dark";
+  const modes = [
+    ["auto", "跟随", "Auto"],
+    ["light", "浅色", "Light"],
+    ["dark", "深色", "Dark"]
+  ];
   menu.innerHTML = `
+    <div class="theme-mode-row" role="group" aria-label="${t("外观模式", "Theme Mode")}">
+      ${modes.map(([pref, zh, en]) => {
+        const active = state.themePref === pref;
+        return `<button type="button" class="theme-mode-btn${active ? " active" : ""}" aria-pressed="${active}" data-theme-pref="${pref}">${themeIconSvg(pref)}<span>${t(zh, en)}</span></button>`;
+      }).join("")}
+    </div>
     <div class="palette-menu-head">
       <span>${t("配色方案", "Color Palette")}</span>
       <span class="mono">MIT</span>
@@ -322,11 +346,16 @@ function renderPaletteMenu() {
       </button>`;
     }).join("")}
   `;
+  menu.querySelectorAll("[data-theme-pref]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      applyTheme(btn.getAttribute("data-theme-pref"), true);
+    });
+  });
   menu.querySelectorAll("[data-palette-id]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       applyPalette(btn.getAttribute("data-palette-id"), true);
-      setPaletteMenuOpen(false);
     });
   });
 }
@@ -334,7 +363,7 @@ function renderPaletteMenu() {
 function setPaletteMenuOpen(open) {
   state.paletteMenuOpen = Boolean(open);
   const menu = document.getElementById("palette-menu");
-  const btn = document.getElementById("palette-toggle-btn");
+  const btn = document.getElementById("theme-toggle-btn");
   if (menu) menu.classList.toggle("hidden", !state.paletteMenuOpen);
   if (btn) btn.setAttribute("aria-expanded", String(state.paletteMenuOpen));
   if (state.paletteMenuOpen) renderPaletteMenu();
@@ -351,12 +380,7 @@ function applyPalette(paletteId = state.palette, persist = false) {
   if (persist) {
     try { localStorage.setItem("nooa-palette", match.id); } catch {}
   }
-  const btn = document.getElementById("palette-toggle-btn");
-  if (btn) {
-    btn.innerHTML = paletteIconSvg();
-    btn.title = t(`配色：${match.zh} · 点击切换`, `Palette: ${match.en} · Click to switch`);
-    btn.setAttribute("aria-label", btn.title);
-  }
+  syncAppearanceBtn();
   renderPaletteMenu();
   if (state.session) renderChart();
   if (state.globalData) renderGlobalChart(state.globalData.chartSessions || []);
@@ -392,13 +416,6 @@ function missTokensColor(tokens, { neutral = "var(--nc-text)" } = {}) {
   if (miss >= 250000) return "var(--nc-amber)";
   if (miss >= 100000) return "var(--nc-lime)";
   return neutral;
-}
-
-function cycleTheme() {
-  const app = detectAppTheme();
-  const opp = app === "dark" ? "light" : "dark";
-  const next = state.themePref === "auto" ? opp : state.themePref === opp ? app : "auto";
-  applyTheme(next, true);
 }
 
 function chartPalette() {
@@ -531,249 +548,4 @@ async function postJson(url, body) {
   const res = await fetcher(targetUrl, { method: "POST", headers, body: JSON.stringify(body || {}) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
-}
-
-function updateTtlPill() {
-  const pill = document.getElementById("ttl-pill");
-  const turns = state.session?.turns || [];
-  const summary = state.session?.summary;
-  const orchestrator = summary?.sessionMode === "orchestrator";
-  const last = orchestrator && summary.incomingTrack?.lastCreatedAt
-    ? { createdAt: summary.incomingTrack.lastCreatedAt }
-    : turns[turns.length - 1];
-  const ttlSeconds = state.session?.thresholds?.ttlSeconds || 300;
-  pill.title = "";
-  if (orchestrator) {
-    const tracks = summary.tracks || [];
-    pill.title = ["planner", "executor"].map((role) => `${role === "planner" ? "Plan" : "Exec"}: ${trackTimer(tracks.find((track) => track.role === role)).label}`).join(" · ");
-    document.querySelectorAll(".track-tag[data-track]").forEach((el) => {
-      const role = el.dataset.track;
-      const track = tracks.find((item) => item.role === role);
-      if (!track) return;
-      const timer = trackTimer(track);
-      const label = role === "planner" ? "Plan" : "Exec";
-      el.title = `${label} · ${track.model || "unknown"} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label}`;
-    });
-  }
-  if (!last || !last.createdAt) {
-    pill.className = "pill pill-cold";
-    pill.textContent = "TTL --";
-    return;
-  }
-  const idleSec = Math.max(0, Math.floor((Date.now() - new Date(last.createdAt).getTime()) / 1000));
-  if (!Number.isFinite(idleSec)) {
-    pill.className = "pill pill-cold";
-    pill.textContent = "TTL --";
-    return;
-  }
-  const remain = Math.max(0, ttlSeconds - idleSec);
-  const mm = String(Math.floor(remain / 60)).padStart(2, "0");
-  const ss = String(remain % 60).padStart(2, "0");
-  const ratio = ttlSeconds > 0 ? idleSec / ttlSeconds : 1;
-  const nowCold = idleSec >= ttlSeconds;
-  if (ratio < 0.35) {
-    pill.className = "pill pill-warm";
-    pill.textContent = `TTL ${mm}:${ss}`;
-  } else if (ratio < 0.6) {
-    pill.className = "pill pill-ttl-mild";
-    pill.textContent = `TTL ${mm}:${ss}`;
-  } else if (ratio < 0.8) {
-    pill.className = "pill pill-partial";
-    pill.textContent = `TTL ${mm}:${ss}`;
-  } else if (!nowCold) {
-    pill.className = "pill pill-ttl-urgent";
-    pill.textContent = t(`TTL ${mm}:${ss} 预警`, `TTL ${mm}:${ss} Warn`);
-  } else {
-    const mins = Math.floor(idleSec / 60);
-    pill.className = "pill pill-cold";
-    pill.textContent = t(`TTL 已冷 (${mins}m)`, `TTL Cold (${mins}m)`);
-  }
-  // Pre-emptive UI flip the moment cache crosses TTL while idle
-  if (state.wasColdByTimer !== nowCold && state.session?.found) {
-    state.wasColdByTimer = nowCold;
-    renderHero();
-  }
-}
-
-function getAnchorCurrentCid() {
-  if (state.hostConversationId) return state.hostConversationId;
-  const newestPrimary = state.conversations.find((c) => !c.isSubagent) || state.conversations[0];
-  return newestPrimary ? newestPrimary.conversationId : "";
-}
-
-function updatePickerHeader() {
-  const labelEl = document.getElementById("conv-picker-label");
-  const pickerBtn = document.getElementById("conv-picker-btn");
-  const backBtn = document.getElementById("back-current-btn");
-  const ideBtn = document.getElementById("open-ide-conv-btn");
-  const anchorCid = getAnchorCurrentCid();
-  const viewingOther = Boolean(anchorCid && state.conversationId && state.conversationId !== anchorCid);
-
-  const current = state.conversations.find((c) => c.conversationId === state.conversationId);
-  const liveAlert =
-    state.session && state.session.conversationId === state.conversationId
-      ? state.session.alert
-      : current?.alert;
-  const alertReasons = Array.isArray(liveAlert?.reasons) ? liveAlert.reasons.map(localizeAlertReason) : [];
-  const alertPrefix = alertReasons.length > 0 ? "❗ " : "";
-  const alertTitleLine = alertReasons.length > 0 ? `\n${t("提醒", "Alert")}: ${alertReasons.join(" · ")}` : "";
-
-  if (current) {
-    const prefix = viewingOther ? t("[查看其他] ", "[Other] ") : (current.isSubagent ? "[Subagent] " : "");
-    labelEl.textContent = `${alertPrefix}${prefix}${current.title}`;
-    labelEl.title = `${current.title}\n${current.conversationId}${alertTitleLine}`;
-  } else if (state.conversationId) {
-    labelEl.textContent = `${alertPrefix}${viewingOther ? t("[查看其他] ", "[Other] ") : t("当前对话 ", "Current ")} (${state.conversationId.slice(0, 8)})`;
-    labelEl.title = `${state.conversationId}${alertTitleLine}`;
-  } else {
-    labelEl.textContent = t("暂无本地对话", "No local conversations");
-    labelEl.title = "";
-  }
-
-  if (pickerBtn) pickerBtn.classList.toggle("viewing-other", viewingOther);
-  if (backBtn) {
-    backBtn.classList.toggle("hidden", !viewingOther);
-    if (viewingOther) {
-      const anchorMeta = state.conversations.find((c) => c.conversationId === anchorCid);
-      backBtn.title = anchorMeta
-        ? t(`一键切回当前活跃会话：${anchorMeta.title}`, `Return to active session: ${anchorMeta.title}`)
-        : t(`一键切回当前活跃会话 (${anchorCid.slice(0, 8)})`, `Return to active session (${anchorCid.slice(0, 8)})`);
-    }
-  }
-  if (ideBtn && window.sidecar && window.sidecar.ui && window.sidecar.ui.toggleConversation) {
-    ideBtn.classList.toggle("hidden", !viewingOther);
-  }
-
-  const followBtn = document.getElementById("conv-follow-btn");
-  if (followBtn) followBtn.classList.toggle("active-toggle", state.autoFollowLatest);
-  const subBtn = document.getElementById("conv-subagent-btn");
-  if (subBtn) subBtn.classList.toggle("active-toggle", state.showSubagents);
-}
-
-function renderConvDropdown() {
-  const listEl = document.getElementById("conv-options-list");
-  if (!listEl) return;
-  const anchorCid = getAnchorCurrentCid();
-  const needle = (state.convSearch || "").trim().toLowerCase();
-  const filtered = state.conversations.filter((c) => {
-    if (!state.showSubagents && c.isSubagent && c.conversationId !== state.conversationId && c.conversationId !== anchorCid && !needle) {
-      return false;
-    }
-    if (!needle) return true;
-    return (
-      (c.title && c.title.toLowerCase().includes(needle)) ||
-      (c.conversationId && c.conversationId.toLowerCase().includes(needle))
-    );
-  });
-
-  // Pin the current active host conversation at the top of the list for instant 1-click return
-  filtered.sort((a, b) => {
-    if (a.conversationId === anchorCid) return -1;
-    if (b.conversationId === anchorCid) return 1;
-    return 0;
-  });
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty">${t("无匹配会话（可尝试勾选“含子代理”）", 'No matching sessions (try enabling "Subagents")')}</div>`;
-    return;
-  }
-
-  listEl.innerHTML = filtered.map((c) => {
-    const isSelected = c.conversationId === state.conversationId;
-    const isHostCurrent = Boolean(anchorCid && c.conversationId === anchorCid);
-    const when = c.updatedAt ? c.updatedAt.slice(5, 16).replace("T", " ") : "";
-    const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : t("新会话", "New");
-    const kindTag = c.isSubagent ? "Subagent" : c.product;
-    const curBadge = isHostCurrent ? `<span class="conv-cur-badge">${t("当前会话", "Current")}</span>` : "";
-    const reasons = Array.isArray(c.alert?.reasons) ? c.alert.reasons.map(localizeAlertReason) : [];
-    const alertBadge = reasons.length > 0
-      ? `<span class="conv-alert-badge" title="${esc(reasons.join(" · "))}">❗</span>`
-      : "";
-    const policyBadge = c.hasSessionOverride ? `<span class="scope-pill">${t("独立策略", "Custom")}</span>` : "";
-    const alertMeta = reasons.length > 0
-      ? `<span class="conv-alert-reason">${esc(reasons.join(" · "))}</span>`
-      : "";
-    const missTok = Number(c.totalMissTokens) || 0;
-    const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
-    const missTag = missTok > 0
-      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中 Token 总量 sum(token miss)", "Total uncached tokens across session sum(token miss)")}">Miss ${esc(fmtK(missTok))}</span>`
-      : "";
-    return `
-      <button type="button" class="conv-opt ${isSelected ? "active" : ""}" data-cid="${esc(c.conversationId)}">
-        <span class="conv-opt-title">${alertBadge}${curBadge}${esc(c.title)}${policyBadge}</span>
-        <span class="conv-opt-meta">
-          <span>${esc(kindTag)} · ${esc(c.conversationId.slice(0, 8))}</span>
-          <span>${missTag}${missTag ? " · " : ""}${esc(kb)}${when ? ` · ${esc(when)}` : ""}</span>
-        </span>
-        ${alertMeta}
-      </button>
-    `;
-  }).join("");
-
-  listEl.querySelectorAll(".conv-opt[data-cid]").forEach((opt) => {
-    opt.addEventListener("click", async () => {
-      const cid = opt.getAttribute("data-cid");
-      await selectConversation(cid, { manual: true });
-    });
-  });
-}
-
-function setConvDropdownOpen(open) {
-  state.convPickerOpen = Boolean(open);
-  const dd = document.getElementById("conv-dropdown");
-  const btn = document.getElementById("conv-picker-btn");
-  if (dd) dd.classList.toggle("hidden", !state.convPickerOpen);
-  if (btn) btn.setAttribute("aria-expanded", String(state.convPickerOpen));
-  if (state.convPickerOpen) {
-    renderConvDropdown();
-    const inp = document.getElementById("conv-search-input");
-    if (inp) setTimeout(() => inp.focus(), 10);
-  }
-}
-
-async function loadConversations() {
-  const data = await fetchJson("/api/conversations");
-  const list = data.conversations || [];
-  state.conversations = list;
-  const liveIframeCid =
-    (window.sidecar && (window.sidecar.conversationId || window.sidecar.config?.conversationId)) ||
-    urlParams.get("conversationId") ||
-    "";
-  if (liveIframeCid) {
-    state.hostConversationId = liveIframeCid;
-  } else if (data.hostConversationId) {
-    state.hostConversationId = data.hostConversationId;
-  }
-  const firstPrimary = list.find((c) => !c.isSubagent) || list[0];
-  if (!state.bootLoadedAt && firstPrimary?.updatedAt) {
-    state.bootLoadedAt = firstPrimary.updatedAt;
-  }
-  if (!state.conversationId) {
-    state.conversationId = state.hostConversationId || (firstPrimary ? firstPrimary.conversationId : "");
-  }
-  updatePickerHeader();
-  if (state.convPickerOpen) {
-    renderConvDropdown();
-  }
-}
-
-async function selectConversation(cid, { manual = false } = {}) {
-  if (!cid) return;
-  state.conversationId = cid;
-  state.selectedTurn = null;
-  state.chartTrackFilter = null;
-  state.chartRange = null;
-  state.drillFilter = null;
-  state.drillPageData = null;
-  state.topPage = 1;
-  state.topQuery = "";
-  state.topPageData = null;
-  state.deltaPage = 1;
-  state.lastSeenUpdatedAt = "";
-  if (manual) {
-    state.autoFollowLatest = false;
-    setConvDropdownOpen(false);
-  }
-  updatePickerHeader();
-  await loadSession();
 }
