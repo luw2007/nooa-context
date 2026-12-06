@@ -15,11 +15,6 @@
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
         "title": "NOOA Context"
-      },
-      {
-        "path": "/global",
-        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
-        "title": "NOOA Context"
       }
     ]
   }

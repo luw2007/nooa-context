@@ -67,11 +67,9 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     assert.ok(fs.existsSync(path.join(PLUGIN_DIR, pluginManifest.logo)), "plugin logo SVG must exist");
 
     const sidecar = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "sidecars/telemetry/sidecar.json"), "utf8"));
-    assert.equal(sidecar.ui_config.views.length, 2);
+    assert.equal(sidecar.ui_config.views.length, 1);
     assert.equal(sidecar.ui_config.views[0].entrypoint, "SIDECAR_UI_ENTRYPOINT_AUX_PANE");
     assert.equal(sidecar.ui_config.views[0].path, "/");
-    assert.equal(sidecar.ui_config.views[1].entrypoint, "SIDECAR_UI_ENTRYPOINT_SIDEBAR");
-    assert.equal(sidecar.ui_config.views[1].path, "/global");
 
     const rulesSize = fs.statSync(path.join(PLUGIN_DIR, "rules", "AGENTS.md")).size;
     assert.ok(rulesSize < 2048, `rules/AGENTS.md (${rulesSize} B) should stay concise (<2048 B)`);
@@ -297,6 +295,8 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.match(uiBundle, /step-search-input/);
       assert.match(uiBundle, /MODAL_CHUNK_LIMIT = 2048/);
       assert.match(uiBundle, /X-Sidecar-Token/);
+      assert.match(uiBundle, /SESSION_POLL_INTERVAL_MS = 15000/);
+      assert.match(uiBundle, /sessionPollInFlight/);
       assert.equal(uiBundle.includes('preserveAspectRatio="none"'), false);
 
       const preloadRes = await fetch(`http://127.0.0.1:${port}/preload.js`);
@@ -451,6 +451,215 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       }
     } finally {
       child.kill();
+    }
+  });
+
+  it("coalesces concurrent ListConversations calls, caches results, and applies failure cooldown", async () => {
+    let lsCalls = 0;
+    let lsStatus = 200;
+    let lsDelayMs = 80;
+    const mockLs = http.createServer((req, res) => {
+      if (req.method === "POST" && req.url === "/product.v1.ConversationService/ListConversations") {
+        lsCalls += 1;
+        setTimeout(() => {
+          if (lsStatus !== 200) {
+            res.writeHead(lsStatus);
+            res.end();
+            return;
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              conversations: [{ id: "ls-conv-1", title: "Mock LS Title", metadata: { createTime: "2026-12-04T00:00:00Z" } }]
+            })
+          );
+        }, lsDelayMs);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
+    const lsAddr = `127.0.0.1:${mockLs.address().port}`;
+
+    const isoHome = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-ls-home-"));
+    const convDir = path.join(isoHome, ".gemini", "antigravity", "brain", "ls-conv-1", ".system_generated", "logs");
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(convDir, "transcript.jsonl"),
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>Mock LS</USER_REQUEST>" }) +
+        "\n" +
+        JSON.stringify({
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-neon-high",
+          input_tokens: 20000,
+          cache_read_tokens: 0,
+          tool_calls: [{ name: "exit_plan_mode", args: {} }]
+        }) +
+        "\n" +
+        JSON.stringify({
+          step_index: 2,
+          type: "SYSTEM_MESSAGE",
+          source: "SYSTEM",
+          content: "Plan mode is off: this turn runs on the execution model."
+        }) +
+        "\n" +
+        JSON.stringify({
+          step_index: 3,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-hydrogen-high",
+          input_tokens: 18000,
+          cache_read_tokens: 0
+        }) +
+        "\n" +
+        JSON.stringify({
+          step_index: 4,
+          type: "SYSTEM_MESSAGE",
+          source: "SYSTEM",
+          content: "[plan review] Plan mode is on: this turn runs on the planning model."
+        }) +
+        "\n" +
+        JSON.stringify({
+          step_index: 5,
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-neon-high",
+          input_tokens: 12000,
+          cache_read_tokens: 20000
+        }) +
+        "\n",
+      "utf8"
+    );
+    async function startSidecar() {
+      const port = await getFreePort();
+      const childEnv = { ...process.env };
+      delete childEnv.ANTIGRAVITY_SIDECAR_WEB_PORT;
+      delete childEnv.ANTIGRAVITY_APP_DATA_DIR;
+      const child = spawn("node", [path.join(PLUGIN_DIR, "sidecars/telemetry/server.mjs")], {
+        env: {
+          ...childEnv,
+          HOME: isoHome,
+          PORT: String(port),
+          NOOA_CTX_DB_PATH: tmpDb,
+          ANTIGRAVITY_LS_ADDRESS: lsAddr,
+          ANTIGRAVITY_CSRF_TOKEN: "csrf-sidecar-test"
+        },
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Sidecar startup timeout")), 4000);
+        child.stdout.on("data", (chunk) => {
+          if (chunk.toString("utf8").includes("listening")) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      return { port, child };
+    }
+
+    const first = await startSidecar();
+    try {
+      // 1. Concurrent requests coalesce into a single ListConversations call, and subsequent hit uses TTL cache
+      const [r1, r2] = await Promise.all([
+        fetch(`http://127.0.0.1:${first.port}/api/conversations`).then((r) => r.json()),
+        fetch(`http://127.0.0.1:${first.port}/api/conversations`).then((r) => r.json())
+      ]);
+      assert.equal(lsCalls, 1);
+      assert.ok(r1.conversations.some((c) => c.conversationId === "ls-conv-1" && c.title === "Mock LS Title"));
+      assert.ok(r2.conversations.some((c) => c.conversationId === "ls-conv-1" && c.title === "Mock LS Title"));
+
+      const r3 = await fetch(`http://127.0.0.1:${first.port}/api/conversations`).then((r) => r.json());
+      assert.equal(lsCalls, 1);
+      const lsItem = r3.conversations.find((c) => c.conversationId === "ls-conv-1");
+      assert.ok(lsItem);
+      assert.equal(lsItem.alert, null);
+
+      // Verify /api/session reports orchestrator tracks & no false handoff break alert
+      const sessLs = await fetch(`http://127.0.0.1:${first.port}/api/session?conversationId=ls-conv-1`).then((r) => r.json());
+      assert.equal(sessLs.summary.sessionMode, "orchestrator");
+      assert.equal(sessLs.alert, null);
+      assert.equal(sessLs.turns[2].isCacheBreak, false);
+
+      // R2-7 & R2-10: verify low-hit alert distinguishes 91.7% hit/55% retention (no alert) vs 55%/55% (alert), and /api/step forwards rowSeq
+      const r2ConvDir = path.join(isoHome, ".gemini", "antigravity", "brain", "r2-alert-high-hit", ".system_generated", "logs");
+      fs.mkdirSync(r2ConvDir, { recursive: true });
+      const nowIso = new Date().toISOString();
+      fs.writeFileSync(
+        path.join(r2ConvDir, "transcript.jsonl"),
+        [
+          { step_index: 0, type: "USER_INPUT", content: "start", created_at: nowIso },
+          { step_index: 1, type: "PLANNER_RESPONSE", model: "m1", input_tokens: 10000, cache_read_tokens: 0, created_at: nowIso },
+          { step_index: 16, type: "GENERIC", content: "OLD_16", created_at: nowIso },
+          { step_index: 2, type: "PLANNER_RESPONSE", model: "m1", input_tokens: 1000, cache_read_tokens: 9000, created_at: nowIso },
+          { step_index: 16, type: "GENERIC", content: "NEW_16", created_at: nowIso },
+          { step_index: 3, type: "PLANNER_RESPONSE", model: "m1", input_tokens: 500, cache_read_tokens: 5500, created_at: nowIso }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join("\n") + "\n",
+        "utf8"
+      );
+      const sessHighHit = await fetch(`http://127.0.0.1:${first.port}/api/session?conversationId=r2-alert-high-hit`).then((r) => r.json());
+      assert.equal(sessHighHit.alert, null);
+
+      const stepOld = await fetch(`http://127.0.0.1:${first.port}/api/step?conversationId=r2-alert-high-hit&stepIndex=16&rowSeq=2`).then((r) => r.json());
+      assert.equal(stepOld.content, "OLD_16");
+
+      const r2LowDir = path.join(isoHome, ".gemini", "antigravity", "brain", "r2-alert-low-hit", ".system_generated", "logs");
+      fs.mkdirSync(r2LowDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(r2LowDir, "transcript.jsonl"),
+        [
+          { step_index: 0, type: "USER_INPUT", content: "start", created_at: nowIso },
+          { step_index: 1, type: "PLANNER_RESPONSE", model: "m1", input_tokens: 10000, cache_read_tokens: 0, created_at: nowIso },
+          { step_index: 2, type: "PLANNER_RESPONSE", model: "m1", input_tokens: 4500, cache_read_tokens: 5500, created_at: nowIso }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join("\n") + "\n",
+        "utf8"
+      );
+      const sessLowHit = await fetch(`http://127.0.0.1:${first.port}/api/session?conversationId=r2-alert-low-hit`).then((r) => r.json());
+      assert.ok(sessLowHit.alert?.reasons?.some((r) => r.includes("缓存命中率低")));
+
+      // R3-5: Expired Planner track does NOT suppress low-hit alert on fresh Executor turn
+      const oldIso = new Date(Date.now() - 400000).toISOString();
+      const r3TrackAlertDir = path.join(isoHome, ".gemini", "antigravity", "brain", "r3-alert-exec-low-hit", ".system_generated", "logs");
+      fs.mkdirSync(r3TrackAlertDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(r3TrackAlertDir, "transcript.jsonl"),
+        [
+          { step_index: 0, type: "USER_INPUT", content: "plan", created_at: oldIso },
+          { step_index: 1, type: "PLANNER_RESPONSE", model: "m-plan", input_tokens: 50000, cache_read_tokens: 0, tool_calls: [{ name: "exit_plan_mode", args: {} }], created_at: oldIso },
+          { step_index: 2, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "Plan mode is off: this turn runs on the execution model.", created_at: nowIso },
+          { step_index: 3, type: "PLANNER_RESPONSE", model: "m-exec", input_tokens: 10000, cache_read_tokens: 0, created_at: nowIso },
+          { step_index: 4, type: "PLANNER_RESPONSE", model: "m-exec", input_tokens: 4500, cache_read_tokens: 5500, created_at: nowIso }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join("\n") + "\n",
+        "utf8"
+      );
+      const sessR3ExecAlert = await fetch(`http://127.0.0.1:${first.port}/api/session?conversationId=r3-alert-exec-low-hit`).then((r) => r.json());
+      assert.ok(sessR3ExecAlert.alert?.reasons?.some((r) => r.includes("缓存命中率低")));
+    } finally {
+      first.child.kill();
+    }
+
+    // 2. Failing LS triggers cooldown so consecutive requests do not hammer LS
+    lsCalls = 0;
+    lsStatus = 500;
+    lsDelayMs = 10;
+    const second = await startSidecar();
+    try {
+      const f1 = await fetch(`http://127.0.0.1:${second.port}/api/conversations`).then((r) => r.json());
+      const f2 = await fetch(`http://127.0.0.1:${second.port}/api/conversations`).then((r) => r.json());
+      assert.equal(lsCalls, 1);
+      assert.ok(Array.isArray(f1.conversations));
+      assert.ok(Array.isArray(f2.conversations));
+    } finally {
+      second.child.kill();
+      mockLs.close();
+      fs.rmSync(isoHome, { recursive: true, force: true });
     }
   });
 

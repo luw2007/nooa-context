@@ -28,124 +28,44 @@ function renderGlobalView() {
   const deltaPillCls =
     roi.warmHitDeltaPct !== null && roi.warmHitDeltaPct < 0 ? "pill-partial" : "pill-warm";
 
+  const alertCount = (g.sessions || []).filter((s) => (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2).length;
+  const alertColor = alertCount > 0 ? "var(--nc-red)" : "var(--nc-green)";
+
   document.getElementById("global-roi-card").innerHTML = `
     <div class="section-head card-head-clickable" id="global-roi-head" data-card-head="global-roi-card">
-      <span class="section-title">${t("缓存收益总览", "Cache ROI Overview")}</span>
+      <span class="section-title">${t("全局缓存命中", "Global Cache Hit")}</span>
       <div style="display:flex;align-items:center;gap:6px;">
-        <span class="hero-sub mono">${esc(roi.governedWarmHitPct)}% · ${t("省", "Saved")} ${esc(fmtK(roi.equivalentUncachedTokensSaved))}</span>
-        <button id="toggle-global-roi-btn" class="chart-toggle-btn" type="button" aria-expanded="true">${t("收起 ▴", "Collapse ▴")}</button>
+        <span class="mono" style="color:var(--nc-green);font-size:10.5px;font-weight:700;">${esc(deltaHitStr)}</span>
+        <button id="toggle-global-roi-btn" class="chart-toggle-btn" type="button" aria-expanded="true" aria-label="${t("收起", "Collapse")}">${chevronIconSvg()}</button>
       </div>
     </div>
     <div id="global-roi-body" class="card-body-wrap" data-card-body="global-roi-card">
-    <div class="hero-top">
-      <div>
-        <div class="hero-num" style="color:var(--nc-green)">${esc(fmtK(roi.governedCacheReadTokens))} <span class="pill pill-tier">${t("缓存复用", "Cache Hits")}</span></div>
-        <div class="hero-sub">${t(`纳管 ${esc(ex.governedSessions)} / ${esc(ex.scannedSessions)} 个本地会话`, `Governed ${esc(ex.governedSessions)} / ${esc(ex.scannedSessions)} local sessions`)}</div>
+      <div class="kpi-row">
+        <span class="mono" style="font-size:21px;font-weight:700;color:var(--nc-green)">${esc(roi.governedWarmHitPct)}%</span>
+        <span class="mono muted" style="font-size:11px;">${t("复用", "Hits")} ${esc(fmtK(roi.governedCacheReadTokens))}</span>
       </div>
-      <div style="text-align:right">
-        <div class="mono" style="font-size:15px;font-weight:700">${esc(roi.governedWarmHitPct)}%</div>
-        <span class="pill ${deltaPillCls}">${esc(deltaHitStr)}</span>
+      <div class="cmp-row">
+        <div class="cmp-head"><span>${t("NOOA 纳管", "NOOA Governed")}</span><span class="mono">${esc(roi.governedWarmHitPct)}%</span></div>
+        <div class="cmp-track"><div class="cmp-fill" style="width:${Math.min(100, roi.governedWarmHitPct)}%;background:var(--nc-green)"></div></div>
       </div>
-    </div>
-    <div class="cmp-row">
-      <div class="cmp-head"><span>${t("NOOA 纳管稳态命中", "NOOA Governed Warm Hit")}</span><span class="mono">${esc(roi.governedWarmHitPct)}%</span></div>
-      <div class="cmp-track"><div class="cmp-fill" style="width:${Math.min(100, roi.governedWarmHitPct)}%;background:var(--nc-green)"></div></div>
-    </div>
-    <div class="cmp-row">
-      <div class="cmp-head"><span>${t(`非 NOOA 基线稳态命中 (${esc(ex.baselineSessions)} 会话)`, `Non-NOOA Baseline Hit (${esc(ex.baselineSessions)} sessions)`)}</span><span class="mono">${esc(baseHitDisplay)}</span></div>
-      <div class="cmp-track"><div class="cmp-fill" style="width:${baseHitWidth}%;background:var(--nc-muted)"></div></div>
-    </div>
-    <div class="micro-grid">
-      <div class="micro-box" title="${t("按 Cached 0.1x 计费折扣折算节省的等效冷算输入 Token", "Equivalent uncached tokens saved at 0.1x cached rate")}">
-        <div class="micro-k">${t("省等效冷算(0.1x)", "Eq. Saved (0.1x)")}</div>
-        <div class="micro-v" style="color:var(--nc-green)">${esc(fmtK(roi.equivalentUncachedTokensSaved))}</div>
+      <div class="cmp-row">
+        <div class="cmp-head"><span class="muted">${t(`基线 (${esc(ex.baselineSessions)}会话)`, `Baseline (${esc(ex.baselineSessions)})`)}</span><span class="mono muted">${esc(baseHitDisplay)}</span></div>
+        <div class="cmp-track"><div class="cmp-fill" style="width:${baseHitWidth}%;background:var(--nc-muted)"></div></div>
       </div>
-      <div class="micro-box" title="${t("尾追加水位线注入触发的缓存断档次数", "Cache breaks caused by tail-appended watermark injections")}">
-        <div class="micro-k">${t("钩子导致断档", "Hook Breaks")}</div>
-        <div class="micro-v">${esc(ex.hookTriggeredCacheBreaks)} / ${esc(ex.totalWatermarkInjections)}</div>
+      <div class="micro-grid">
+        <div class="micro-box" title="${t("按 0.1x 折扣折算节省的等效冷算输入 Token", "Equivalent uncached tokens saved at 0.1x")}">
+          <div class="micro-k">${t("省等效冷算", "Eq. Saved")}</div>
+          <div class="micro-v" style="color:var(--nc-green)">${esc(fmtK(roi.equivalentUncachedTokensSaved))}</div>
+        </div>
+        <div class="micro-box">
+          <div class="micro-k">${t("待关注会话", "Alerts")}</div>
+          <div class="micro-v" style="color:${alertColor}">${esc(alertCount)}</div>
+        </div>
+        <div class="micro-box">
+          <div class="micro-k">${t("归档 / CP", "Archives / CP")}</div>
+          <div class="micro-v">${esc(ex.dbCounts.archives)} / ${esc(ex.dbCounts.checkpoints)}</div>
+        </div>
       </div>
-      <div class="micro-box" title="${t("压缩释放 Token 与水位后子代理下沉折叠次数", "Tokens freed by compaction & post-watermark subagent offloads")}">
-        <div class="micro-k">${t("释放 / 子代理折叠", "Freed / Offloads")}</div>
-        <div class="micro-v">${esc(fmtK(roi.compactionTokensFreed))} · ${esc(roi.postWatermarkOffloads)}${t("次", "x")}</div>
-      </div>
-    </div>
-    </div>
-  `;
-
-  const comp = ex.compliance || { totalSignalsSent: 0, totalSignalsAcked: 0, complianceRatePct: null, unackedSessions: 0 };
-  const compRateStr = comp.complianceRatePct !== null ? `${comp.complianceRatePct}%` : t("待样本", "N/A");
-  const sc = ex.selfConsumption || {
-    totalExecutions: (ex.totalWatermarkInjections || 0) + (ex.toolCalls?.total || 0),
-    totalTokens: ex.hookOverheadTokens || 0,
-    totalPct: ex.hookOverheadPct || 0,
-    hookInjections: ex.totalWatermarkInjections || 0,
-    hookTokens: ex.hookOverheadTokens || 0,
-    toolCallCount: ex.toolCalls?.total || 0,
-    toolTokens: 0,
-    byTool: {
-      nooa_status: { count: ex.toolCalls?.nooa_status || 0, tokens: 0 },
-      nooa_archive: { count: ex.toolCalls?.nooa_archive || 0, tokens: 0 },
-      nooa_retrieve: { count: ex.toolCalls?.nooa_retrieve || 0, tokens: 0 },
-      nooa_checkpoint: { count: ex.toolCalls?.nooa_checkpoint || 0, tokens: 0 }
-    }
-  };
-  const toolChipItems = [
-    ["status", sc.byTool?.nooa_status],
-    ["archive", sc.byTool?.nooa_archive],
-    ["retrieve", sc.byTool?.nooa_retrieve],
-    ["checkpoint", sc.byTool?.nooa_checkpoint]
-  ].map(([shortName, info]) => {
-    const cnt = info?.count || 0;
-    const tok = info?.tokens || 0;
-    return `<span class="self-cost-chip">${esc(shortName)} ${esc(cnt)}${t("次", "x")} · ${esc(fmtK(tok))}</span>`;
-  }).join("");
-
-  document.getElementById("global-exec-card").innerHTML = `
-    <div class="section-head card-head-clickable" id="global-exec-head" data-card-head="global-exec-card">
-      <span class="section-title">${t("NOOA 执行与自身消耗", "NOOA Execution & Overhead")}</span>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <span class="hero-sub mono">${t("自耗", "Cost")} ${esc(sc.totalExecutions)}${t("次", "x")} · ${esc(fmtK(sc.totalTokens))}</span>
-        <button id="toggle-global-exec-btn" class="chart-toggle-btn" type="button" aria-expanded="true">${t("收起 ▴", "Collapse ▴")}</button>
-      </div>
-    </div>
-    <div id="global-exec-body" class="card-body-wrap" data-card-body="global-exec-card">
-    <div class="exec-grid">
-      <div class="micro-box">
-        <div class="micro-k">${t("建议响应率", "Ack Rate")}</div>
-        <div class="micro-v" style="color:var(--nc-green)">${esc(compRateStr)}</div>
-      </div>
-      <div class="micro-box">
-        <div class="micro-k">${t("响应 / 提醒", "Ack / Sent")}</div>
-        <div class="micro-v" style="color:var(--nc-cyan)">${esc(comp.totalSignalsAcked)} / ${esc(comp.totalSignalsSent)}</div>
-      </div>
-      <div class="micro-box">
-        <div class="micro-k">${t("钩子提示注入", "Hook Injections")}</div>
-        <div class="micro-v">${esc(sc.hookInjections)} ${t("次", "x")} · ${esc(fmtK(sc.hookTokens))}</div>
-      </div>
-      <div class="micro-box">
-        <div class="micro-k">${t("归档 / 指针", "Archives / Ptrs")}</div>
-        <div class="micro-v">${esc(ex.dbCounts.archives)} / ${esc(ex.dbCounts.rawPointers)}</div>
-      </div>
-      <div class="micro-box">
-        <div class="micro-k">${t("检查点 / 接力", "CP / Relays")}</div>
-        <div class="micro-v">${esc(ex.dbCounts.checkpoints)} / ${esc(ex.dbCounts.relays)}</div>
-      </div>
-      <div class="micro-box">
-        <div class="micro-k">${t("MCP 调用 / Token", "MCP Calls / Tok")}</div>
-        <div class="micro-v">${esc(sc.toolCallCount)} ${t("次", "x")} · ${esc(fmtK(sc.toolTokens))}</div>
-      </div>
-    </div>
-    <div class="self-cost-box" id="global-self-cost-box">
-      <div class="self-cost-head">
-        <span>${t("NOOA 自身模型消耗总计", "Total NOOA Self-Consumption")}</span>
-        <span class="mono" style="color:var(--nc-amber)">${esc(sc.totalExecutions)} ${t("次", "x")} · ~${esc(fmtK(sc.totalTokens))} (${esc(sc.totalPct)}%)</span>
-      </div>
-      <div class="self-cost-sub">
-        <span>${t("钩子注入", "Hooks")} ${esc(sc.hookInjections)}${t("次", "x")} (~${esc(fmtK(sc.hookTokens))})</span>
-        <span>${t("MCP 调用", "MCP")} ${esc(sc.toolCallCount)}${t("次", "x")} (~${esc(fmtK(sc.toolTokens))})</span>
-      </div>
-      <div class="self-cost-chips">${toolChipItems}</div>
-    </div>
     </div>
   `;
 
@@ -220,29 +140,35 @@ function renderGlobalDetail() {
   const body = document.getElementById("global-detail-body");
   if (!g) return;
 
-  document.getElementById("gtab-sessions-btn").textContent = `${t("会话列表", "Sessions")} (${g.sessions.length})`;
-  document.getElementById("gtab-archives-btn").textContent = `${t("归档", "Archives")} (${g.archives.length})`;
-  document.getElementById("gtab-checkpoints-btn").textContent = `${t("检查点", "Checkpoints")} (${g.checkpoints.length})`;
+  document.getElementById("gtab-sessions-btn").textContent = `${t("会话", "Sessions")}(${g.sessions.length})`;
+  document.getElementById("gtab-archives-btn").textContent = `${t("归档", "Archives")}(${g.archives.length})`;
+  document.getElementById("gtab-checkpoints-btn").textContent = `${t("检查点", "CP")}(${g.checkpoints.length})`;
   document.querySelectorAll(".gtab-btn").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-gtab") === state.globalTab);
   });
 
   if (state.globalTab === "sessions") {
-    body.innerHTML = g.sessions.length > 0
-      ? g.sessions.map((s) => {
+    const sortedSessions = [...g.sessions].sort((a, b) => {
+      const aAlert = (a.warmHitPct > 0 && a.warmHitPct < 60) || a.tier >= 2 ? 1 : 0;
+      const bAlert = (b.warmHitPct > 0 && b.warmHitPct < 60) || b.tier >= 2 ? 1 : 0;
+      if (aAlert !== bAlert) return bAlert - aAlert;
+      return (Number(b.totalMissTokens) || 0) - (Number(a.totalMissTokens) || 0);
+    });
+    body.innerHTML = sortedSessions.length > 0
+      ? sortedSessions.map((s) => {
           const needsAlert = (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2;
-          const alertMark = needsAlert ? `<span class="conv-alert-badge" title="${t("稳态命中率偏低或触发提醒线", "Low warm hit rate or over notice line")}">❗</span>` : "";
           const missTok = Number(s.totalMissTokens) || 0;
           const missColor = missTok >= 500000 ? "var(--nc-red)" : (missTok >= 200000 ? "var(--nc-amber)" : "var(--nc-muted)");
+          const hitColor = s.warmHitPct >= 80 ? "var(--nc-green)" : (s.warmHitPct >= 60 ? "var(--nc-amber)" : "var(--nc-red)");
           return `
-          <div class="sess-row" data-cid="${esc(s.conversationId)}">
+          <div class="sess-row${needsAlert ? " sess-alert" : ""}" data-cid="${esc(s.conversationId)}">
             <div class="sess-top">
-              <span class="step-label">${alertMark}${esc(s.title)}</span>
-              <span class="pill ${s.tier >= 2 ? "pill-partial" : "pill-tier"}">Tier ${esc(s.tier)}</span>
+              <span class="step-label">${esc(s.title)} ${s.sessionMode === "orchestrator" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" + "))}">Plan+Exec</span>` : s.sessionMode === "model_switch" ? `<span class="switch-badge" title="${esc((s.modelsUsed || []).join(" → "))}">⇄ ${esc(s.manualSwitchCount ?? Math.max(1, (s.modelsUsed || []).length - 1))}</span>` : ""}</span>
+              <span class="mono" style="color:${needsAlert ? missColor : hitColor};font-weight:700;flex-shrink:0;">${needsAlert ? `Miss ${esc(fmtK(missTok))}` : `Hit ${esc(s.warmHitPct)}%`}</span>
             </div>
             <div class="sess-meta">
-              <span>${t("峰值", "Peak")} ${esc(fmtK(s.peakActiveTokens))} · ${t("命中", "Hit")} ${esc(s.warmHitPct)}% · <strong style="color:${missColor}" title="${t("累计未命中 Token 总量 sum(token miss)", "Total uncached tokens sum(token miss)")}">Miss ${esc(fmtK(missTok))}</strong></span>
-              <span>${t("自耗", "Cost")} ${esc(s.nooaExecCount || 0)}${t("次", "x")}/${esc(fmtK(s.nooaSelfTokens || 0))}</span>
+              <span>${esc(fmtK(s.peakActiveTokens))} · Hit ${esc(s.warmHitPct)}%</span>
+              <span class="mono">Miss ${esc(fmtK(missTok))}</span>
             </div>
           </div>
         `;
@@ -279,7 +205,28 @@ function renderGlobalDetail() {
   } else if (state.globalTab === "compare") {
     const ex = g.execution || {};
     const roi = g.roi || {};
+    const models = Array.isArray(g.modelBreakdown) ? g.modelBreakdown : [];
+    const modelVarianceHtml = models.length > 0
+      ? `
+      <div class="cmp-card highlight">
+        <div class="cmp-top">
+          <span>${t("模型维度自治对比（Model Variance）", "Model-Level Governance Variance")}</span>
+          <span class="pill pill-tier">${models.length} ${t("个模型", "models")}</span>
+        </div>
+        <div class="cmp-kv">
+          ${models.slice(0, 6).map((m) => {
+            const ackStr = m.signalsSent > 0 ? `${m.signalsAcked}/${m.signalsSent} (${m.complianceRatePct}%)` : t("无信号", "0 sig");
+            return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-top:1px solid var(--nc-border);padding-top:4px;margin-top:4px;">
+              <span class="mono" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(m.model)}">${esc(m.model)}</span>
+              <span class="mono" style="font-size:10.5px;color:var(--nc-muted);white-space:nowrap;">${m.sessions}${t("会", "s")} · ${t("命中", "Hit")} ${esc(m.warmHitPct)}% · ${t("均峰", "Peak")} ${esc(fmtK(m.avgPeakTokens))} · ${t("履约", "Ack")} ${esc(ackStr)}</span>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+      `
+      : "";
     body.innerHTML = `
+      ${modelVarianceHtml}
       <div class="cmp-card highlight">
         <div class="cmp-top">
           <span>${t("NOOA Context（尾追加水位 + 自主归档）", "NOOA Context (Tail Watermark + Self-Archive)")}</span>
@@ -387,7 +334,8 @@ async function loadGlobal() {
         <div style="margin-top:8px;"><button id="global-retry-btn">${t("重试加载", "Retry")}</button></div>
       </div>
     `;
-    document.getElementById("global-exec-card").innerHTML = "";
+    const execCard = document.getElementById("global-exec-card");
+    if (execCard) execCard.innerHTML = "";
     document.getElementById("global-chart-wrap").innerHTML = `<div class="empty">${t("等待 /api/global 数据", "Waiting for /api/global")}</div>`;
     document.getElementById("global-detail-body").innerHTML = `<div class="empty">${t("暂无明细", "No details")}</div>`;
     const retryBtn = document.getElementById("global-retry-btn");
@@ -446,10 +394,16 @@ document.getElementById("mode-session-btn").addEventListener("click", () => setM
 document.getElementById("mode-global-btn").addEventListener("click", () => setMode("global"));
 document.getElementById("lang-toggle-btn").addEventListener("click", toggleLang);
 document.getElementById("theme-toggle-btn").addEventListener("click", cycleTheme);
+document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
+document.getElementById("settings-modal-close-btn").addEventListener("click", closeSettingsModal);
+document.getElementById("settings-modal-backdrop").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeSettingsModal();
+});
 
 function bindCollapsibleContainers(rootEl) {
   if (!rootEl) return;
   rootEl.addEventListener("click", (e) => {
+    if (e.target.closest(".tab-bar, .tab-bar-4, .env-preset-btn, .chart-track-bar")) return;
     const headEl = e.target.closest("[data-card-head]");
     if (headEl) {
       const cid = headEl.getAttribute("data-card-head");
@@ -505,6 +459,21 @@ document.querySelectorAll(".gtab-btn").forEach((btn) => {
     renderGlobalDetail();
   });
 });
+
+const sessionLegendEl = document.getElementById("session-chart-legend");
+if (sessionLegendEl) {
+  sessionLegendEl.addEventListener("click", (e) => {
+    const item = e.target.closest(".legend-item[data-series]");
+    if (!item) return;
+    const key = item.getAttribute("data-series");
+    if (!key) return;
+    const next = state.chartFilters[key] === false;
+    state.chartFilters[key] = next;
+    item.classList.toggle("inactive", !next);
+    item.setAttribute("aria-pressed", String(next));
+    renderChart();
+  });
+}
 
 const openIdeBtn = document.getElementById("open-ide-conv-btn");
 if (window.sidecar && window.sidecar.ui && window.sidecar.ui.toggleConversation) {
@@ -566,13 +535,6 @@ document.getElementById("refresh-btn").addEventListener("click", async (e) => {
     btn.classList.remove("spinning");
   }
 });
-document.getElementById("prev-turn-btn").addEventListener("click", () => {
-  if (state.selectedTurn && state.selectedTurn > 1) selectTurn(state.selectedTurn - 1);
-});
-document.getElementById("next-turn-btn").addEventListener("click", () => {
-  const maxT = state.session?.turns?.length || 0;
-  if (state.selectedTurn && state.selectedTurn < maxT) selectTurn(state.selectedTurn + 1);
-});
 
 document.getElementById("modal-copy-btn").addEventListener("click", (e) => {
   const text = document.getElementById("modal-text").textContent || "";
@@ -587,36 +549,48 @@ document.getElementById("modal-load-more-btn").addEventListener("click", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (modalState.open) closeRawModal();
+    if (state.settingsOpen) closeSettingsModal();
+    else if (modalState.open) closeRawModal();
     else if (state.convPickerOpen) setConvDropdownOpen(false);
   }
 });
 
+const SESSION_POLL_INTERVAL_MS = 15000;
+let sessionPollInFlight = false;
+
+async function pollSessionTick() {
+  if (sessionPollInFlight) return;
+  if (!document.hidden && window.innerWidth !== 0 && state.mode === "session" && !state.convPickerOpen) {
+    sessionPollInFlight = true;
+    try {
+      await loadConversations();
+      const newestPrimary = state.conversations.find((c) => !c.isSubagent);
+      if (
+        state.autoFollowLatest &&
+        newestPrimary &&
+        newestPrimary.conversationId !== state.conversationId &&
+        newestPrimary.updatedAt &&
+        state.bootLoadedAt &&
+        newestPrimary.updatedAt > state.bootLoadedAt
+      ) {
+        state.bootLoadedAt = newestPrimary.updatedAt;
+        await selectConversation(newestPrimary.conversationId, { manual: false });
+      } else {
+        const cur = state.conversations.find((c) => c.conversationId === state.conversationId);
+        if (cur?.updatedAt && state.lastSeenUpdatedAt && cur.updatedAt > state.lastSeenUpdatedAt && !modalState.open && !state.settingsOpen && !state.drillFilter) {
+          state.lastSeenUpdatedAt = cur.updatedAt;
+          await loadSession();
+        }
+      }
+    } catch {} finally {
+      sessionPollInFlight = false;
+    }
+  }
+  setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
+}
+
 setInterval(updateTtlPill, 1000);
-setInterval(async () => {
-  if (document.hidden || window.innerWidth === 0 || state.mode !== "session" || state.convPickerOpen) return;
-  try {
-    await loadConversations();
-    const newestPrimary = state.conversations.find((c) => !c.isSubagent);
-    if (
-      state.autoFollowLatest &&
-      newestPrimary &&
-      newestPrimary.conversationId !== state.conversationId &&
-      newestPrimary.updatedAt &&
-      state.bootLoadedAt &&
-      newestPrimary.updatedAt > state.bootLoadedAt
-    ) {
-      state.bootLoadedAt = newestPrimary.updatedAt;
-      await selectConversation(newestPrimary.conversationId, { manual: false });
-      return;
-    }
-    const cur = state.conversations.find((c) => c.conversationId === state.conversationId);
-    if (cur?.updatedAt && state.lastSeenUpdatedAt && cur.updatedAt > state.lastSeenUpdatedAt && !modalState.open && !state.drillFilter) {
-      state.lastSeenUpdatedAt = cur.updatedAt;
-      await loadSession();
-    }
-  } catch {}
-}, 4000);
+setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
 
 (async () => {
   try {

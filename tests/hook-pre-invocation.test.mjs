@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { evaluatePreInvocation } from "../hooks/pre-invocation.mjs";
+import { saveNooaConfig } from "../lib/config.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const HOOK_PATH = path.join(PLUGIN_DIR, "hooks", "pre-invocation.mjs");
@@ -182,6 +183,22 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     const msg = res.injectSteps[0].systemMessage.systemMessage;
     assert.match(msg, /kind="cold_window_piggyback"/);
     assert.match(msg, /Answer the user's current request directly first/);
+
+    // Session pause hot-control bypasses PreInvocation immediately without restart
+    const cidPaused = "hook-v2-paused-1";
+    saveNooaConfig({ scope: "session", conversationId: cidPaused, paused: true }, { dbPath: tmpDb });
+    const pausedRes = evaluatePreInvocation(
+      { conversationId: cidPaused, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, nowMs: baseMs + 400000 }
+    );
+    assert.deepEqual(pausedRes, {});
+
+    saveNooaConfig({ scope: "session", conversationId: cidPaused, paused: false }, { dbPath: tmpDb });
+    const resumedRes = evaluatePreInvocation(
+      { conversationId: cidPaused, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, nowMs: baseMs + 400000 }
+    );
+    assert.equal(resumedRes.injectSteps?.length, 1);
   });
 
   it("fails open with {} on malformed stdin or missing transcript", () => {
@@ -195,5 +212,152 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     });
     assert.equal(missingPath.status, 0);
     assert.deepEqual(JSON.parse(missingPath.stdout.trim()), {});
+  });
+
+  it("evaluates cold_window_piggyback against incoming Planner track idle & configured TTL in orchestrator mode", () => {
+    const cid = "hook-orch-cold-1";
+    const baseMs = Date.parse("2026-12-05T08:00:00.000Z");
+    const orchTranscript = path.join(tmpDir, "orch-hook.jsonl");
+    const rows = [
+      { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>Plan big refactor</USER_REQUEST>", created_at: new Date(baseMs).toISOString() },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 20000,
+        cache_read_tokens: 0,
+        tool_calls: [
+          { name: "read_file", args: { Path: "a.js" } },
+          { name: "read_file", args: { Path: "a.js" } }
+        ],
+        created_at: new Date(baseMs + 2000).toISOString()
+      },
+      { step_index: 2, type: "GENERIC", content: "X".repeat(120000), created_at: new Date(baseMs + 3000).toISOString() },
+      { step_index: 3, type: "GENERIC", content: "X".repeat(120000), created_at: new Date(baseMs + 4000).toISOString() },
+      {
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 240000,
+        cache_read_tokens: 20000,
+        tool_calls: [{ name: "exit_plan_mode", args: {} }],
+        created_at: new Date(baseMs + 5000).toISOString()
+      },
+      { step_index: 5, type: "GENERIC", content: "plan ok", created_at: new Date(baseMs + 8000).toISOString() },
+      { step_index: 6, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "Plan mode is off: this turn runs on the execution model.", created_at: new Date(baseMs + 9000).toISOString() },
+      // Executor finishes 400s later (Executor idle = 5s, Planner idle = 400s >= 300s)
+      {
+        step_index: 7,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-hydrogen-high",
+        input_tokens: 255000,
+        cache_read_tokens: 0,
+        created_at: new Date(baseMs + 400000).toISOString()
+      }
+    ];
+    fs.writeFileSync(orchTranscript, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+
+    const res = evaluatePreInvocation(
+      { conversationId: cid, transcriptPath: orchTranscript },
+      { dbPath: tmpDb, ttlSeconds: 300, nowMs: baseMs + 405000 }
+    );
+    assert.equal(res.injectSteps?.length, 1);
+    assert.match(res.injectSteps[0].systemMessage.systemMessage, /kind="cold_window_piggyback"/);
+
+    // With 3600s TTL, Planner is NOT cold yet and message reports 60m TTL when triggered after 3700s
+    const warm3600 = evaluatePreInvocation(
+      { conversationId: "hook-orch-3600", transcriptPath: orchTranscript },
+      { dbPath: tmpDb, ttlSeconds: 3600, nowMs: baseMs + 405000 }
+    );
+    assert.deepEqual(warm3600, {});
+
+    const cold3600 = evaluatePreInvocation(
+      { conversationId: "hook-orch-3600", transcriptPath: orchTranscript },
+      { dbPath: tmpDb, ttlSeconds: 3600, nowMs: baseMs + 3705000 }
+    );
+    assert.equal(cold3600.injectSteps?.length, 1);
+    assert.match(cold3600.injectSteps[0].systemMessage.systemMessage, /60m TTL/);
+
+    // R2-5: envelope_notice uses incoming Planner activeTokens consistently (not latest Executor activeTokens)
+    const envOrchPath = path.join(tmpDir, "orch-env-hook.jsonl");
+    fs.writeFileSync(
+      envOrchPath,
+      [
+        { step_index: 0, type: "USER_INPUT", content: "Plan", created_at: new Date(baseMs).toISOString() },
+        { step_index: 1, type: "PLANNER_RESPONSE", model: "gemini-4-neon-high", input_tokens: 380000, cache_read_tokens: 0, tool_calls: [{ name: "exit_plan_mode", args: {} }], created_at: new Date(baseMs + 2000).toISOString() },
+        { step_index: 2, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "Plan mode is off: this turn runs on the execution model.", created_at: new Date(baseMs + 3000).toISOString() },
+        { step_index: 3, type: "PLANNER_RESPONSE", model: "gemini-4-hydrogen-high", input_tokens: 40000, cache_read_tokens: 0, created_at: new Date(baseMs + 5000).toISOString() }
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+      "utf8"
+    );
+    const envRes = evaluatePreInvocation(
+      { conversationId: "hook-orch-env-1", transcriptPath: envOrchPath },
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 10000 }
+    );
+    assert.equal(envRes.injectSteps?.length, 1);
+    assert.match(envRes.injectSteps[0].systemMessage.systemMessage, /active_tokens="380000"/);
+
+    // R3-2: Trailing CHECKPOINT suppresses pre-invocation reminder until a post-checkpoint turn exists
+    const trailingCpPath = path.join(tmpDir, "trailing-cp.jsonl");
+    fs.writeFileSync(
+      trailingCpPath,
+      [
+        { step_index: 0, type: "USER_INPUT", content: "Plan", created_at: new Date(baseMs).toISOString() },
+        { step_index: 1, type: "PLANNER_RESPONSE", model: "gemini-4-neon-high", input_tokens: 380000, cache_read_tokens: 0, created_at: new Date(baseMs + 2000).toISOString() },
+        { step_index: 2, type: "CHECKPOINT", content: "Compacted", created_at: new Date(baseMs + 3000).toISOString() }
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+      "utf8"
+    );
+    const trailingCpRes = evaluatePreInvocation(
+      { conversationId: "hook-trailing-cp", transcriptPath: trailingCpPath },
+      { dbPath: tmpDb, envelopeTokens: 350000, nowMs: baseMs + 400000 }
+    );
+    assert.deepEqual(trailingCpRes, {});
+
+    // R3-4: cold_window_piggyback shares signature across advancing Executor turns so retry ceiling enforces dedup
+    const coldDedupPath = path.join(tmpDir, "orch-cold-dedup.jsonl");
+    const coldRows = [
+      { step_index: 0, type: "USER_INPUT", content: "Plan", created_at: new Date(baseMs).toISOString() },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 20000,
+        cache_read_tokens: 0,
+        tool_calls: [{ name: "read_file", args: { Path: "a.js" } }, { name: "read_file", args: { Path: "a.js" } }],
+        created_at: new Date(baseMs + 2000).toISOString()
+      },
+      { step_index: 2, type: "GENERIC", content: "X".repeat(120000), created_at: new Date(baseMs + 3000).toISOString() },
+      { step_index: 3, type: "GENERIC", content: "X".repeat(120000), created_at: new Date(baseMs + 4000).toISOString() },
+      { step_index: 4, type: "PLANNER_RESPONSE", model: "gemini-4-neon-high", input_tokens: 240000, cache_read_tokens: 20000, tool_calls: [{ name: "exit_plan_mode", args: {} }], created_at: new Date(baseMs + 5000).toISOString() },
+      { step_index: 5, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "Plan mode is off: this turn runs on the execution model.", created_at: new Date(baseMs + 6000).toISOString() },
+      { step_index: 6, type: "PLANNER_RESPONSE", model: "gemini-4-hydrogen-high", input_tokens: 20000, cache_read_tokens: 0, created_at: new Date(baseMs + 400000).toISOString() }
+    ];
+    fs.writeFileSync(coldDedupPath, coldRows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+    const cold1 = evaluatePreInvocation(
+      { conversationId: "hook-cold-dedup", transcriptPath: coldDedupPath },
+      { dbPath: tmpDb, ttlSeconds: 300, cooldownTurns: 1, maxRetries: 1, nowMs: baseMs + 405000 }
+    );
+    assert.equal(cold1.injectSteps?.length, 1);
+
+    coldRows.push({ step_index: 7, type: "PLANNER_RESPONSE", model: "gemini-4-hydrogen-high", input_tokens: 22000, cache_read_tokens: 18000, created_at: new Date(baseMs + 406000).toISOString() });
+    fs.writeFileSync(coldDedupPath, coldRows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+    const cold2 = evaluatePreInvocation(
+      { conversationId: "hook-cold-dedup", transcriptPath: coldDedupPath },
+      { dbPath: tmpDb, ttlSeconds: 300, cooldownTurns: 1, maxRetries: 1, nowMs: baseMs + 407000 }
+    );
+    assert.equal(cold2.injectSteps?.length, 1);
+
+    coldRows.push({ step_index: 8, type: "PLANNER_RESPONSE", model: "gemini-4-hydrogen-high", input_tokens: 24000, cache_read_tokens: 20000, created_at: new Date(baseMs + 408000).toISOString() });
+    fs.writeFileSync(coldDedupPath, coldRows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+    const cold3 = evaluatePreInvocation(
+      { conversationId: "hook-cold-dedup", transcriptPath: coldDedupPath },
+      { dbPath: tmpDb, ttlSeconds: 300, cooldownTurns: 1, maxRetries: 1, nowMs: baseMs + 409000 }
+    );
+    assert.deepEqual(cold3, {});
   });
 });

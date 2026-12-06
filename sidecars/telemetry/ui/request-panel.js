@@ -1,146 +1,116 @@
 function renderRequestPanel(restoreSearchFocus = false) {
   const req = state.request;
-  const header = document.getElementById("req-header");
   const body = document.getElementById("req-body");
-  const stepper = document.getElementById("stepper-label");
 
   const reqTitleEl = document.getElementById("req-card-title");
-  const reqHintEl = document.getElementById("req-card-hint");
 
   if (!req || !req.found || !req.turn) {
-    stepper.textContent = "Turn - / -";
-    if (reqTitleEl) reqTitleEl.textContent = t("单次请求内部拆解", "Turn Breakdown");
-    if (reqHintEl) reqHintEl.textContent = "";
-    header.innerHTML = "";
-    body.innerHTML = `<div class="empty">${t("点击上方折线节点查看详情", "Click a chart node above to inspect")}</div>`;
+    if (reqTitleEl) reqTitleEl.textContent = "Turn -";
+    body.innerHTML = `<div class="empty">${t("暂无模型请求记录", "No model requests yet")}</div>`;
     syncAllCardStates();
     return;
   }
 
   const turn = req.turn;
-  stepper.textContent = `Turn #${turn.turnIndex} / ${req.totalTurns}`;
-  const deltaStr = turn.deltaTokens >= 0 ? `+${fmtK(turn.deltaTokens)}` : `-${fmtK(Math.abs(turn.deltaTokens))}`;
+  const turnTime = fmtTimeHHMM(turn.createdAt);
+  const timeSuffix = turnTime ? ` · ${turnTime}` : "";
 
-  if (reqTitleEl) reqTitleEl.textContent = `Turn #${turn.turnIndex} · Step ${turn.stepIndex}`;
-  if (reqHintEl) reqHintEl.textContent = `${fmtK(turn.activeTokens)} · ${turn.hitPct}%`;
-
-  header.innerHTML = `
-    <div class="hero-sub" style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
-      <span>
-        Active <span class="mono">${esc(fmtK(turn.activeTokens))}</span> ·
-        Hit <span class="mono" style="color:var(--nc-green)">${esc(turn.hitPct)}%</span> ·
-        Δ <span class="mono">${esc(deltaStr)}</span> ·
-        Out <span class="mono">${esc(fmtK(turn.outputTokens))}</span>
-      </span>
-      <span class="mono" style="font-size:10px;color:var(--nc-muted)">${esc(turn.model || "unknown")}</span>
-    </div>
-  `;
+  if (reqTitleEl) {
+    reqTitleEl.textContent = `Turn #${turn.turnIndex}${timeSuffix}`;
+    if (state.session?.summary?.sessionMode && state.session.summary.sessionMode !== "single") {
+      const role = turn.role === "planner" ? "Plan" : turn.role === "executor" ? "Exec" : "Single";
+      reqTitleEl.insertAdjacentHTML("beforeend", ` <span class="role-badge role-${role.toLowerCase()}" title="${esc(turn.model || "")}">[${role}] ${esc(shortModelName(turn.model))}</span>${turn.transition ? ` <span class="switch-badge" title="${esc(turn.transition)}">${esc(turn.transition)}</span>` : ""}`);
+    }
+  }
 
   const nooaArchives = state.session?.nooa?.archives || [];
   const diag = req.diagnostics || { healthStatus: "healthy", reclaimableTokens: 0, issueCount: 0, duplicateReads: [], oversizedSteps: [], subagentOffloads: 0 };
   const totalStepsInReq = req.segments.reduce((acc, s) => acc + (s.key === "system_prefix" ? 0 : s.itemCount), 0);
   document.getElementById("tab-diagnose-btn").textContent = `${t("诊断", "Diagnose")}(${diag.issueCount})`;
-  document.getElementById("tab-delta-btn").textContent = `${t("本轮新增", "Delta")}(${req.deltaItems.length})`;
+  document.getElementById("tab-delta-btn").textContent = `${t("新增", "Delta")}(${req.deltaItems.length})`;
   document.getElementById("tab-top-btn").textContent = `${t("大体积", "Top")}(${totalStepsInReq})`;
-  document.getElementById("tab-nooa-btn").textContent = `${t("记忆库", "Memory")}(${nooaArchives.length})`;
+  document.getElementById("tab-nooa-btn").textContent = `${t("记忆", "Memory")}(${nooaArchives.length})`;
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
   });
 
   if (state.activeTab === "compose") {
-    if (state.drillFilter && state.drillPageData) {
-      const d = state.drillPageData;
-      body.innerHTML = `
-        <div class="drill-bar">
-          <button id="drill-back-btn">${t("← 返回", "← Back")}</button>
-          <span class="drill-title" title="${esc(state.drillFilter.title)}">${esc(state.drillFilter.title)} (${esc(fmtK(d.totalTokensInFilter))})</span>
-          <button id="drill-sort-btn">${state.drillFilter.sort === "step" ? t("按时间", "By Time") : t("按占用", "By Size")}</button>
-        </div>
-        ${renderSearchBarHtml(state.drillFilter.searchQuery, t("筛选文件路径、工具名或原文关键词...", "Filter path, tool name, or content..."))}
-        ${renderStepListHtml(d.items)}
-        ${renderPagerHtml(d.page, d.totalPages, d.totalItems)}
-      `;
-      attachStepListHandlers(body, d.items);
-      bindSearchBar(async (val, focus) => {
-        state.drillFilter.searchQuery = val;
-        state.drillFilter.page = 1;
-        await fetchDrillPage(focus);
-      }, restoreSearchFocus);
-      document.getElementById("drill-back-btn").addEventListener("click", () => {
-        state.drillFilter = null;
-        state.drillPageData = null;
-        renderRequestPanel();
-      });
-      document.getElementById("drill-sort-btn").addEventListener("click", async () => {
-        state.drillFilter.sort = state.drillFilter.sort === "step" ? "tokens" : "step";
-        state.drillFilter.page = 1;
-        await fetchDrillPage();
-      });
-      const prevBtn = document.getElementById("page-prev-btn");
-      const nextBtn = document.getElementById("page-next-btn");
-      if (prevBtn) {
-        prevBtn.addEventListener("click", async () => {
-          if (state.drillFilter.page > 1) {
-            state.drillFilter.page -= 1;
-            await fetchDrillPage();
-          }
-        });
-      }
-      if (nextBtn) {
-        nextBtn.addEventListener("click", async () => {
-          if (d.hasMore) {
-            state.drillFilter.page += 1;
-            await fetchDrillPage();
-          }
-        });
-      }
-      return;
-    }
-
     const segBar = req.segments.map((s) => {
       const lbl = segLabel(s);
-      return `<div data-category="${esc(s.key)}" data-title="${esc(lbl)}" style="width:${s.sharePct}%;background:${s.color};cursor:pointer" title="${t("点击查看", "Click to inspect")} ${esc(lbl)}: ${s.tokens.toLocaleString()} (${s.sharePct}%)"></div>`;
+      return `<div data-category="${esc(s.key)}" data-title="${esc(lbl)}" style="width:${s.sharePct}%;background:${s.color};cursor:pointer" title="${esc(lbl)}: ${s.tokens.toLocaleString()} (${s.sharePct}%)"></div>`;
     }).join("");
     const dotMatrix = buildDotMatrixHtml(req.segments);
-    const catRows = req.segments.map((s) => {
-      const lbl = segLabel(s);
-      return `
-      <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}">
-        <span><i class="dot" style="background:${s.color}"></i> ${esc(lbl)}</span>
-        <span class="mono">${esc(fmtK(s.tokens))} (${esc(s.sharePct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
-      </div>
-    `;
-    }).join("");
 
-    const maxTool = req.toolBreakdown[0]?.tokens || 1;
-    const toolRows = req.toolBreakdown.length > 0
-      ? req.toolBreakdown.slice(0, 8).map((tb) => {
-          const w = Math.max(4, Math.round((tb.tokens / maxTool) * 100));
-          return `
-            <div class="tool-item" data-tool="${esc(tb.toolName)}">
-              <div class="tool-top">
-                <span class="tool-name" title="${esc(tb.toolName)}">${esc(tb.toolName)}</span>
-                <span class="mono">${esc(fmtK(tb.tokens))} (${esc(tb.shareOfRequestPct)}%) · ${esc(tb.callCount)}${t("次", "x")} ›</span>
+    const isDrilling = Boolean(state.drillFilter && state.drillPageData);
+    let belowHtml = "";
+    if (isDrilling) {
+      const d = state.drillPageData;
+      belowHtml = `
+        <div class="drill-section">
+          <div class="drill-bar">
+            <button id="drill-back-btn">${t("← 返回", "← Back")}</button>
+            <span class="drill-title" title="${esc(state.drillFilter.title)}">${esc(state.drillFilter.title)} (${esc(fmtK(d.totalTokensInFilter))})</span>
+            <button id="drill-sort-btn">${state.drillFilter.sort === "step" ? t("按时间", "By Time") : t("按占用", "By Size")}</button>
+          </div>
+          ${renderSearchBarHtml(state.drillFilter.searchQuery, t("筛选文件路径、工具名或原文关键词...", "Filter path, tool name, or content..."))}
+          ${renderStepListHtml(d.items)}
+          ${renderPagerHtml(d.page, d.totalPages, d.totalItems)}
+        </div>
+      `;
+    } else {
+      const catRows = req.segments.map((s) => {
+        const lbl = segLabel(s);
+        return `
+        <div class="cat-row" data-category="${esc(s.key)}" data-title="${esc(lbl)}">
+          <span><i class="dot" style="background:${s.color}"></i> ${esc(lbl)}</span>
+          <span class="mono">${esc(fmtK(s.tokens))} (${esc(s.sharePct)}%) · ${esc(s.itemCount)}${t("项", "")} ›</span>
+        </div>
+      `;
+      }).join("");
+
+      const maxTool = req.toolBreakdown[0]?.tokens || 1;
+      const toolRows = req.toolBreakdown.length > 0
+        ? req.toolBreakdown.slice(0, 6).map((tb) => {
+            const w = Math.max(4, Math.round((tb.tokens / maxTool) * 100));
+            return `
+              <div class="tool-item" data-tool="${esc(tb.toolName)}">
+                <div class="tool-top">
+                  <span class="tool-name" title="${esc(tb.toolName)}">${esc(tb.toolName)}</span>
+                  <span class="mono">${esc(fmtK(tb.tokens))} (${esc(tb.shareOfRequestPct)}%) · ${esc(tb.callCount)}${t("次", "x")}</span>
+                </div>
+                <div class="tool-track"><div class="tool-fill" style="width:${w}%"></div></div>
               </div>
-              <div class="tool-track"><div class="tool-fill" style="width:${w}%"></div></div>
-            </div>
-          `;
-        }).join("")
-      : `<div class="empty">${t("本轮之前无工具输出", "No tool outputs before this turn")}</div>`;
+            `;
+          }).join("")
+        : `<div class="empty">${t("无工具输出", "No tool outputs")}</div>`;
+
+      belowHtml = `
+        <div class="turn-split">
+          <div class="cat-list">${catRows}</div>
+          <div class="tool-list">${toolRows}</div>
+        </div>
+      `;
+    }
 
     body.innerHTML = `
       <div class="stacked-bar">${segBar}</div>
       ${dotMatrix}
-      <div class="cat-list">${catRows}</div>
-      <div class="micro-k" style="margin-bottom:5px;">${t("按工具名归因占用（点击查看对应输出）", "Token Usage by Tool (click to inspect)")}</div>
-      ${toolRows}
+      ${belowHtml}
     `;
 
     const segMap = new Map(req.segments.map((s) => [s.key, s]));
     const dmEl = body.querySelector("#dot-matrix");
     const dmWrap = body.querySelector("#dm-wrap");
     const dmTooltip = body.querySelector("#dm-tooltip");
+
+    const activeDrillCat = isDrilling ? state.drillFilter.category : null;
+    if (dmEl && activeDrillCat) {
+      dmEl.classList.add("dm-selected");
+      dmEl.querySelectorAll(".dm-cell").forEach((c) => {
+        c.classList.toggle("dm-cur", c.getAttribute("data-category") === activeDrillCat);
+      });
+    }
 
     const highlightCategory = (catKey, anchorEl) => {
       if (!dmEl) return;
@@ -200,10 +170,17 @@ function renderRequestPanel(restoreSearchFocus = false) {
 
     body.querySelectorAll("[data-category]").forEach((el) => {
       el.addEventListener("click", async () => {
+        const clickedCat = el.getAttribute("data-category");
+        if (state.drillFilter && !state.drillFilter.toolName && state.drillFilter.category === clickedCat) {
+          state.drillFilter = null;
+          state.drillPageData = null;
+          renderRequestPanel();
+          return;
+        }
         state.drillFilter = {
-          category: el.getAttribute("data-category"),
+          category: clickedCat,
           toolName: null,
-          title: el.getAttribute("data-title") || el.getAttribute("data-category"),
+          title: el.getAttribute("data-title") || clickedCat,
           searchQuery: "",
           sort: "tokens",
           page: 1
@@ -212,20 +189,59 @@ function renderRequestPanel(restoreSearchFocus = false) {
       });
     });
 
-    body.querySelectorAll("[data-tool]").forEach((el) => {
-      el.addEventListener("click", async () => {
-        const toolName = el.getAttribute("data-tool");
-        state.drillFilter = {
-          category: "tool_outputs",
-          toolName,
-          title: `${t("工具", "Tool")}: ${toolName}`,
-          searchQuery: "",
-          sort: "tokens",
-          page: 1
-        };
+    if (isDrilling) {
+      const d = state.drillPageData;
+      const drillSection = body.querySelector(".drill-section") || body;
+      attachStepListHandlers(drillSection, d.items);
+      bindSearchBar(async (val, focus) => {
+        state.drillFilter.searchQuery = val;
+        state.drillFilter.page = 1;
+        await fetchDrillPage(focus);
+      }, restoreSearchFocus);
+      document.getElementById("drill-back-btn").addEventListener("click", () => {
+        state.drillFilter = null;
+        state.drillPageData = null;
+        renderRequestPanel();
+      });
+      document.getElementById("drill-sort-btn").addEventListener("click", async () => {
+        state.drillFilter.sort = state.drillFilter.sort === "step" ? "tokens" : "step";
+        state.drillFilter.page = 1;
         await fetchDrillPage();
       });
-    });
+      const prevBtn = document.getElementById("page-prev-btn");
+      const nextBtn = document.getElementById("page-next-btn");
+      if (prevBtn) {
+        prevBtn.addEventListener("click", async () => {
+          if (state.drillFilter.page > 1) {
+            state.drillFilter.page -= 1;
+            await fetchDrillPage();
+          }
+        });
+      }
+      if (nextBtn) {
+        nextBtn.addEventListener("click", async () => {
+          if (d.hasMore) {
+            state.drillFilter.page += 1;
+            await fetchDrillPage();
+          }
+        });
+      }
+    } else {
+      body.querySelectorAll("[data-tool]").forEach((el) => {
+        el.addEventListener("click", async () => {
+          const toolName = el.getAttribute("data-tool");
+          state.drillFilter = {
+            category: "tool_outputs",
+            toolName,
+            title: `${t("工具", "Tool")}: ${toolName}`,
+            searchQuery: "",
+            sort: "tokens",
+            page: 1
+          };
+          await fetchDrillPage();
+        });
+      });
+    }
   } else if (state.activeTab === "diagnose") {
     const brk = state.session?.summary?.breakBreakdown || { modelSwitch: 0, ttlExpired: 0, prefixInvalidated: 0 };
     const reg = state.session?.summary?.regime || { key: "cruise", labelZh: "热缓存巡航" };
@@ -273,6 +289,9 @@ function renderRequestPanel(restoreSearchFocus = false) {
       </div>
     `;
 
+    const normalHandoffs = state.session?.summary?.normalHandoffCount ?? state.session?.summary?.orchestratorHandoffCount ?? 0;
+    const brokenHandoffs = state.session?.summary?.brokenHandoffCount || 0;
+    if (normalHandoffs > 0 || brokenHandoffs > 0) body.insertAdjacentHTML("afterbegin", `<div class="track-note">${t(`正常 Plan ↔ Exec 接力 ${normalHandoffs} 次（非缓存中断）`, `${normalHandoffs} normal Plan ↔ Exec handoffs (not cache breaks)`)}${brokenHandoffs > 0 ? t(`（另有 ${brokenHandoffs} 次交接断档已计入中断）`, ` (${brokenHandoffs} broken handoffs counted as breaks)`) : ""}</div>`);
     if (diag.oversizedSteps.length > 0) {
       attachStepListHandlers(body, diag.oversizedSteps);
     }
@@ -408,6 +427,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
     const start = (state.deltaPage - 1) * pageSize;
     const slice = req.deltaItems.slice(start, start + pageSize);
     body.innerHTML = `
+      ${req.deltaBaselineTurnIndex != null && req.deltaBaselineTurnIndex !== turn.turnIndex - 1 ? `<div class="track-note">${t("同轨增量基线", "Same-track delta baseline")}: Turn #${esc(req.deltaBaselineTurnIndex)}${t("（非上一全局轮次）", " (not the previous global turn)")}</div>` : ""}
       ${renderStepListHtml(slice)}
       ${totalItems > pageSize ? renderPagerHtml(state.deltaPage, totalPages, totalItems) : ""}
     `;

@@ -4,7 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { buildSessionTelemetry } from "./lib/breakdown.mjs";
 import { loadNooaConfig } from "./lib/config.mjs";
-import { extractConversationIdFromPath, resolveRelayScope } from "./lib/relay.mjs";
+import { extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveTranscriptPath } from "./lib/transcript.mjs";
 
@@ -189,7 +189,7 @@ function handleStatus(args) {
   });
   const cfg = loadNooaConfig({ conversationId: cid });
   const signalState = store.getSignalState(cid);
-  const stats = analyzeTranscript(resolvedPath);
+  const stats = analyzeTranscript(resolvedPath, { ttlMs: cfg.ttlSeconds * 1000 });
   const telemetry = buildSessionTelemetry(resolvedPath, { config: cfg, signalState });
   const archives = store.listArchives({ conversationId: cid, limit: 10 });
   const latestCheckpoint = store.getLatestCheckpoint(cid);
@@ -342,7 +342,7 @@ function renderCheckpointMarkdown(cid, payload, mergedArchives = []) {
   return lines.join("\n");
 }
 
-async function tryRelayConversation(markdown, sourceConversationId = null) {
+async function tryRelayConversation(markdown, sourceConversationId = null, fallbackTitle = "") {
   const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (!lsAddress || !csrfToken) {
@@ -352,12 +352,12 @@ async function tryRelayConversation(markdown, sourceConversationId = null) {
     };
   }
 
+  const scope = await resolveRelayScope(lsAddress, csrfToken, sourceConversationId);
   const body = {
-    title: "NOOA Context Relay",
+    title: formatRelayTitle(scope.title, fallbackTitle),
     tags: ["nooa-context-relay"],
     prompt: [{ text: markdown }]
   };
-  const scope = await resolveRelayScope(lsAddress, csrfToken, sourceConversationId);
   if (scope.projectId) {
     body.projectId = scope.projectId;
     if (scope.environmentId) {
@@ -426,7 +426,7 @@ async function handleCheckpoint(args) {
 
   let relayInfo = null;
   if (args.relay === true) {
-    relayInfo = await tryRelayConversation(markdown, cid);
+    relayInfo = await tryRelayConversation(markdown, cid, payload.goal);
   }
 
   const saved = store.saveCheckpoint({

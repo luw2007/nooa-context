@@ -12,7 +12,7 @@ import {
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
 import { buildGlobalOverview } from "../../lib/global-stats.mjs";
-import { resolveRelayScope } from "../../lib/relay.mjs";
+import { formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
 
@@ -74,27 +74,63 @@ function resolveTargetConversation(query = {}, hostConversationId = null) {
   return { conversationId: "default", transcriptPath: null };
 }
 
+const LS_CONVERSATIONS_CACHE_TTL_MS = 60_000;
+const LS_CONVERSATIONS_COOLDOWN_MS = 60_000;
+const LS_CONVERSATIONS_TIMEOUT_MS = 5_000;
+const lsConversationsCache = {
+  data: null,
+  expiresAt: 0,
+  cooldownUntil: 0,
+  inFlight: null
+};
+
 async function fetchLsInteractiveConversations() {
   const addr = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (!addr || !csrf) return [];
-  try {
-    const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Connect-Protocol-Version": "1",
-        "x-antigravity-csrf-token": csrf
-      },
-      body: JSON.stringify({ pageSize: 40, parentConversationId: "", includeArchived: false }),
-      signal: AbortSignal.timeout(1200)
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data?.conversations) ? data.conversations : [];
-  } catch {
-    return [];
+
+  const now = Date.now();
+  if (lsConversationsCache.data !== null && now < lsConversationsCache.expiresAt) {
+    return lsConversationsCache.data;
   }
+  if (now < lsConversationsCache.cooldownUntil) {
+    return lsConversationsCache.data || [];
+  }
+  if (lsConversationsCache.inFlight) {
+    return lsConversationsCache.inFlight;
+  }
+
+  lsConversationsCache.inFlight = (async () => {
+    try {
+      const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1",
+          "x-antigravity-csrf-token": csrf
+        },
+        body: JSON.stringify({ pageSize: 40, parentConversationId: "", includeArchived: false }),
+        signal: AbortSignal.timeout(LS_CONVERSATIONS_TIMEOUT_MS)
+      });
+      if (!res.ok) {
+        lsConversationsCache.cooldownUntil = Date.now() + LS_CONVERSATIONS_COOLDOWN_MS;
+        return lsConversationsCache.data || [];
+      }
+      const data = await res.json();
+      const list = Array.isArray(data?.conversations) ? data.conversations : [];
+      lsConversationsCache.data = list;
+      lsConversationsCache.expiresAt = Date.now() + LS_CONVERSATIONS_CACHE_TTL_MS;
+      lsConversationsCache.cooldownUntil = 0;
+      return list;
+    } catch {
+      lsConversationsCache.cooldownUntil = Date.now() + LS_CONVERSATIONS_COOLDOWN_MS;
+      return lsConversationsCache.data || [];
+    } finally {
+      lsConversationsCache.inFlight = null;
+    }
+  })();
+
+  return lsConversationsCache.inFlight;
 }
 
 function computeSessionAlert({ telemetry, signalState }) {
@@ -105,14 +141,20 @@ function computeSessionAlert({ telemetry, signalState }) {
   const reasons = [];
 
   if (lastTurn?.isCacheBreak) {
-    reasons.push(`缓存断档 (${lastTurn.cacheBreakReason || "prefix_reset"})`);
+    reasons.push(`缓存断档 (${lastTurn.breakReason || "prefix_reset"})`);
   }
+  const ttlSec = telemetry.thresholds?.ttlSeconds || 300;
+  const lastTrack = (s.tracks || []).find((tr) => tr.lastTurnIndex === lastTurn?.turnIndex) ||
+    (s.tracks || []).find((tr) => (s.sessionMode === "orchestrator" ? tr.role === lastTurn?.role : tr.model === lastTurn?.model));
+  const idleExpiredNow = (lastTrack?.idleSecondsNow ?? s.idleSecondsNow ?? 0) >= ttlSec;
   if (
     s.totalTurns >= 2 &&
-    !s.isColdNow &&
+    !idleExpiredNow &&
     lastTurn &&
-    typeof lastTurn.hitPct === "number" &&
-    lastTurn.hitPct < 60
+    !lastTurn.isCacheBreak &&
+    !lastTurn.isTrackFirstTurn &&
+    lastTurn.hitPct < 60 &&
+    (lastTurn.prefixRetentionPct === null || lastTurn.prefixRetentionPct < 60)
   ) {
     reasons.push(`缓存命中率低 (${lastTurn.hitPct}%)`);
   }
@@ -152,16 +194,20 @@ function attachConversationMeta(list) {
   });
 }
 
-async function handleConversations(hostConversationId = null) {
+const CONVERSATIONS_RESPONSE_CACHE_TTL_MS = 4_000;
+const conversationsCache = {
+  conversations: null,
+  expiresAt: 0,
+  inFlight: null
+};
+
+async function computeConversationsList() {
   const localList = listLocalConversations({ limit: 60 });
   const localById = new Map(localList.map((c) => [c.conversationId, c]));
   const lsList = await fetchLsInteractiveConversations();
 
   if (lsList.length === 0) {
-    return {
-      hostConversationId: hostConversationId || null,
-      conversations: attachConversationMeta(localList)
-    };
+    return attachConversationMeta(localList);
   }
 
   const merged = [];
@@ -191,9 +237,33 @@ async function handleConversations(hostConversationId = null) {
   }
 
   merged.sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
+  return attachConversationMeta(merged.slice(0, 60));
+}
+
+async function handleConversations(hostConversationId = null) {
+  const now = Date.now();
+  if (conversationsCache.conversations !== null && now < conversationsCache.expiresAt) {
+    return {
+      hostConversationId: hostConversationId || null,
+      conversations: conversationsCache.conversations
+    };
+  }
+  if (!conversationsCache.inFlight) {
+    conversationsCache.inFlight = (async () => {
+      try {
+        const conversations = await computeConversationsList();
+        conversationsCache.conversations = conversations;
+        conversationsCache.expiresAt = Date.now() + CONVERSATIONS_RESPONSE_CACHE_TTL_MS;
+        return conversations;
+      } finally {
+        conversationsCache.inFlight = null;
+      }
+    })();
+  }
+  const conversations = await conversationsCache.inFlight;
   return {
     hostConversationId: hostConversationId || null,
-    conversations: attachConversationMeta(merged.slice(0, 60))
+    conversations
   };
 }
 
@@ -210,9 +280,11 @@ function serializePublicConfig(cfg) {
     toolVelocityTokens: cfg.toolVelocityTokens,
     dupReclaimTokens: cfg.dupReclaimTokens,
     minColdReclaimTokens: cfg.minColdReclaimTokens,
+    cacheHitWatermarkPct: cfg.cacheHitWatermarkPct,
     ttlSeconds: cfg.ttlSeconds,
     cooldownTurns: cfg.cooldownTurns,
-    maxRetries: cfg.maxRetries
+    maxRetries: cfg.maxRetries,
+    paused: Boolean(cfg.paused)
   };
 }
 
@@ -278,6 +350,7 @@ function handlePostConfig(body = {}, hostConversationId = null) {
     hostConversationId ||
     undefined;
   const saved = saveNooaConfig(body || {}, { conversationId: cid });
+  conversationsCache.expiresAt = 0;
   return {
     ok: true,
     config: serializePublicConfig(saved),
@@ -319,12 +392,20 @@ async function handleRelay(body = {}, hostConversationId = null) {
       markdown: pack.markdown
     };
   }
+  const scope = await resolveRelayScope(lsAddress, csrfToken, conversationId);
+  const cachedConv = Array.isArray(conversationsCache.conversations)
+    ? conversationsCache.conversations.find((c) => c.conversationId === conversationId)
+    : null;
+  const fallbackTitle =
+    (typeof body?.title === "string" && body.title.trim()) ||
+    cachedConv?.title ||
+    listLocalConversations({ limit: 30 }).find((c) => c.conversationId === conversationId)?.title ||
+    "";
   const reqBody = {
-    title: "NOOA Context Relay",
+    title: formatRelayTitle(scope.title, fallbackTitle),
     tags: ["nooa-context-relay"],
     prompt: [{ text: pack.markdown }]
   };
-  const scope = await resolveRelayScope(lsAddress, csrfToken, conversationId);
   if (scope.projectId) {
     reqBody.projectId = scope.projectId;
     if (scope.environmentId) {
@@ -393,9 +474,11 @@ function handleItems(query = {}, hostConversationId = null) {
 function handleStep(query = {}, hostConversationId = null) {
   const { conversationId, transcriptPath } = resolveTargetConversation(query, hostConversationId);
   const stepIndex = query.stepIndex !== undefined ? Number.parseInt(String(query.stepIndex), 10) : -1;
+  const rowSeq = query.rowSeq !== undefined ? Number.parseInt(String(query.rowSeq), 10) : undefined;
   return {
     conversationId,
     ...getStepFullContent(transcriptPath, stepIndex, {
+      rowSeq,
       offset: query.offset ? Number.parseInt(String(query.offset), 10) : 0,
       limit: query.limit ? Number.parseInt(String(query.limit), 10) : 8192
     })

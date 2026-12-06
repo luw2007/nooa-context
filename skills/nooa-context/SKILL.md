@@ -1,11 +1,31 @@
 ---
 name: nooa-context
-description: Cache-safe model-driven context management for Antigravity IDE (inspired by NVIDIA NOOA, arXiv:2611.34147). Inspect live context tokens and Prompt Cache hit rates, archive milestone summaries with raw pointers, retrieve archived facts on demand, and save structured checkpoints for clean relay or /compact.
+description: Cache-safe model-driven context management for Antigravity IDE (inspired by NVIDIA NOOA, arXiv:2611.34147). Supports slash subcommands (/nooa-context new, /nooa-context compact, /nooa-context export) to start a clean relay conversation, prepare a /compact command, or export a handoff pack without opening the Sidecar UI, plus live status inspection and SQLite milestone archiving/retrieval.
 ---
 
 # NOOA Context (`nooa-context`)
 
 `nooa-context` adapts NVIDIA's model-driven context management paradigm (`NVIDIA-NeMo/labs-OO-Agents`, `arXiv:2611.34147`) to cloud prefix-cached agents without sacrificing Prompt Cache hit rates.
+
+## Slash Subcommands (`/nooa-context <command>`)
+
+When invoked via `/nooa-context <command>` (case-insensitive), execute the matching action immediately without requiring the user to open the Sidecar UI. Pass the current `conversation_id` and `artifact_dir` (when available) to every MCP tool call.
+
+1. **`/nooa-context new`** *(alias: `relay`)* — **Start a clean new conversation** (mirrors the Sidecar UI "新开对话 / Relay" button):
+   - Call `nooa_checkpoint` with `relay: true`, `conversation_id`, `artifact_dir` (if available), and accurate current-session `goal`, `verified_invariants`, `ruled_out`, `changed_files`, and `next_action` (all historical `nooa_archive` milestones are auto-merged).
+   - If relay succeeds, reply concisely with a clickable link to the new conversation: `[Open New Conversation](conversation://<new-conversation-id>)`, plus the checkpoint ID and merged archive count.
+   - If relay fails or is unavailable, state the reason and present the generated checkpoint markdown block so the user can paste it into a new conversation.
+
+2. **`/nooa-context compact`** — **Prepare a context-safe `/compact` command** (mirrors the Sidecar UI `/compact` button):
+   - Call `nooa_status` (for current archive tags) and `nooa_checkpoint` with `relay: false` so current progress and invariants are safely persisted before compaction.
+   - Because `/compact` is a built-in user-only slash command that the agent cannot invoke directly, output a single ready-to-paste `/compact ...` command block anchored on the saved checkpoint and NOOA archive tags (e.g., `/compact Preserve goal, verified invariants, and next action from NOOA checkpoint #<id> and archives [<tags>]; fold redundant reads and raw tool logs.`), in the user's language, so the user can run it immediately.
+
+3. **`/nooa-context export`** — **Export a handoff pack** (mirrors the Sidecar UI "导出 / Export" button):
+   - Call `nooa_checkpoint` with `relay: false`, `conversation_id`, and `artifact_dir` (so `<artifact_dir>/scratch/nooa-context-checkpoint.md` is written and all SQLite LSM archives are auto-merged).
+   - Return a clickable link to the exported file (`file://<path>`) and include the complete exported markdown handoff pack in a fenced code block for one-click copying.
+
+4. **`/nooa-context`** *(no subcommand)*:
+   - Call `nooa_status` to show current context tokens, cache hit rate, and regime, and briefly list the 3 subcommands: `/nooa-context new`, `/nooa-context compact`, `/nooa-context export`.
 
 ## Tools (`nooa-context_nooa`)
 

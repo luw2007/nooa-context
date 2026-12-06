@@ -40,14 +40,16 @@ function writeOfflineRecoveryPack({ dbPath, conversationId, transcriptPath, stor
   }
 }
 
-function buildColdWindowPiggybackMessage({ telemetry, breakdown }) {
-  const s = telemetry.summary;
+function buildColdWindowPiggybackMessage({ telemetry, breakdown, cfg }) {
+  const summary = telemetry.summary;
+  const incoming = summary.sessionMode === "orchestrator" ? summary.incomingTrack : null;
+  const s = incoming ? { ...summary, activeContextTokens: incoming.activeTokens, idleSecondsNow: incoming.idleSecondsNow } : summary;
   const diag = breakdown.diagnostics;
   const idleMins = Math.max(1, Math.round(s.idleSecondsNow / 60));
 
   return [
     `<nooa_context_signal kind="cold_window_piggyback" active_tokens="${s.activeContextTokens}" idle_seconds="${s.idleSecondsNow}" reclaimable="${diag.reclaimableTokens}" break_even_turns="1">`,
-    `Telemetry Fact: Session idled ${idleMins}m (>= 5m TTL); cloud prefix cache already expired (reclaimable ~${formatK(diag.reclaimableTokens)}).`,
+    `Telemetry Fact: Session idled ${idleMins}m (>= ${Math.max(1, Math.round(cfg.ttlSeconds / 60))}m TTL); cloud prefix cache already expired (reclaimable ~${formatK(diag.reclaimableTokens)}).`,
     `Policy (Non-Interrupting Piggyback):`,
     `1. Answer the user's current request directly first — DO NOT block or divert this turn into a forced session switch.`,
     `2. If this turn completes a milestone and you expect > 2 future turns, append a concise nooa_archive call afterwards so the next pause can relay with zero loss.`,
@@ -55,14 +57,13 @@ function buildColdWindowPiggybackMessage({ telemetry, breakdown }) {
   ].join("\n");
 }
 
-function buildEnvelopeSoftNoticeMessage({ telemetry, breakdown, cfg }) {
-  const s = telemetry.summary;
+function buildEnvelopeSoftNoticeMessage({ evalActiveTokens, breakdown, cfg }) {
   const diag = breakdown.diagnostics;
   const envK = formatK(cfg.envelopeTokens);
 
   return [
-    `<nooa_context_signal kind="envelope_notice" active_tokens="${s.activeContextTokens}" configured_envelope="${cfg.envelopeTokens}" reclaimable="${diag.reclaimableTokens}" non_blocking="true">`,
-    `Telemetry Fact: Active context reached ${formatK(s.activeContextTokens)} (configured soft reminder: ${envK}; model window: ${formatK(cfg.modelWindowTokens)}; reclaimable ~${formatK(diag.reclaimableTokens)}).`,
+    `<nooa_context_signal kind="envelope_notice" active_tokens="${evalActiveTokens}" configured_envelope="${cfg.envelopeTokens}" reclaimable="${diag.reclaimableTokens}" non_blocking="true">`,
+    `Telemetry Fact: Active context reached ${formatK(evalActiveTokens)} (configured soft reminder: ${envK}; model window: ${formatK(cfg.modelWindowTokens)}; reclaimable ~${formatK(diag.reclaimableTokens)}).`,
     `Policy (Non-Blocking Soft Reminder — NEVER cut corners or skip verification):`,
     `1. Finish your current atomic step and verification cleanly — this is NOT a hard stop.`,
     `2. When the current step closes, call nooa_checkpoint (historical nooa_archive records will be auto-merged on the server) and offer /compact (same task) or relay: true (new phase).`,
@@ -97,8 +98,13 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     ttlSeconds: options.ttlSeconds,
     cooldownTurns: options.cooldownTurns,
     maxRetries: options.maxRetries,
-    modelWindowTokens: options.modelWindowTokens
+    modelWindowTokens: options.modelWindowTokens,
+    paused: options.paused
   });
+
+  if (cfg.paused) {
+    return {};
+  }
 
   const resolvedPath = resolveTranscriptPath({
     transcriptPath: payload.transcriptPath,
@@ -122,20 +128,23 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
     if (!telemetry.found || telemetry.summary.activeContextTokens <= 0) {
       return {};
     }
+    if (telemetry.summary.hasTrailingCheckpoint) return {};
 
     const lastTurn = telemetry.turns[telemetry.turns.length - 1];
     const currentTurnCount = telemetry.summary.totalTurns;
-    const variableTokens = telemetry.summary.variableTokens;
+    const incomingTrack = telemetry.summary.sessionMode === "orchestrator" ? telemetry.summary.incomingTrack : null;
+    const evalActiveTokens = incomingTrack?.activeTokens ?? telemetry.summary.activeContextTokens;
+    const evalVariableTokens = incomingTrack ? Math.max(0, evalActiveTokens - (incomingTrack.staticPrefixTokens ?? telemetry.summary.staticPrefixTokens)) : telemetry.summary.variableTokens;
 
     // Auto-reset anchor after /compact drop or drastic context shrinkage
     if (
       lastTurn?.isCompactionDrop ||
-      (signalState.lastAnchorVarTokens >= 15000 && variableTokens < Math.floor(signalState.lastAnchorVarTokens * 0.5))
+      (signalState.lastAnchorVarTokens >= 15000 && evalVariableTokens < Math.floor(signalState.lastAnchorVarTokens * 0.5))
     ) {
-      signalState = store.resetSignalAnchor(conversationId, variableTokens);
+      signalState = store.resetSignalAnchor(conversationId, evalVariableTokens);
     }
 
-    const breakdown = buildRequestBreakdown(resolvedPath, lastTurn?.turnIndex, { config: cfg });
+    const breakdown = buildRequestBreakdown(resolvedPath, incomingTrack?.lastTurnIndex ?? lastTurn?.turnIndex, { config: cfg });
     const regime = telemetry.summary.regime;
 
     // Determine candidate physical signal (highest priority first)
@@ -151,17 +160,17 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
           conversationId,
           transcriptPath: resolvedPath,
           store,
-          activeTokens: telemetry.summary.activeContextTokens,
-          reason: `Active context (${formatK(telemetry.summary.activeContextTokens)}) exceeded configured soft reminder (${formatK(cfg.envelopeTokens)}) with ${signalState.consecutiveUnacked} unacknowledged signals.`
+          activeTokens: evalActiveTokens,
+          reason: `Active context (${formatK(evalActiveTokens)}) exceeded configured soft reminder (${formatK(cfg.envelopeTokens)}) with ${signalState.consecutiveUnacked} unacknowledged signals.`
         });
         store.updateRecoveryPack(conversationId, packPath, { bumpUnacked: false });
         return {};
       }
       candidateKind = "envelope_notice";
-      candidateSig = `envelope:${cfg.envelopeTokens}:${Math.floor(telemetry.summary.activeContextTokens / 50000)}`;
+      candidateSig = `envelope:${cfg.envelopeTokens}:${Math.floor(evalActiveTokens / 50000)}`;
     } else if (regime.isColdOpportunity) {
       candidateKind = "cold_window_piggyback";
-      candidateSig = `cold:${lastTurn?.turnIndex ?? 0}`;
+      candidateSig = `cold:${incomingTrack?.lastTurnIndex ?? lastTurn?.turnIndex ?? 0}`;
     }
 
     if (!candidateKind) {
@@ -185,7 +194,7 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
             conversationId,
             transcriptPath: resolvedPath,
             store,
-            activeTokens: telemetry.summary.activeContextTokens,
+            activeTokens: evalActiveTokens,
             reason: `Retry ceiling reached above configured soft reminder (${formatK(cfg.envelopeTokens)}).`
           });
           store.updateRecoveryPack(conversationId, packPath, { bumpUnacked: true });
@@ -202,7 +211,7 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
         conversationId,
         transcriptPath: resolvedPath,
         store,
-        activeTokens: telemetry.summary.activeContextTokens,
+        activeTokens: evalActiveTokens,
         reason: `Pre-generated offline backup when crossing configurable soft reminder (${formatK(cfg.envelopeTokens)}).`
       });
     }
@@ -218,8 +227,8 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
 
     const message =
       candidateKind === "envelope_notice"
-        ? buildEnvelopeSoftNoticeMessage({ telemetry, breakdown, cfg })
-        : buildColdWindowPiggybackMessage({ telemetry, breakdown });
+        ? buildEnvelopeSoftNoticeMessage({ evalActiveTokens, breakdown, cfg })
+        : buildColdWindowPiggybackMessage({ telemetry, breakdown, cfg });
 
     return {
       injectSteps: [

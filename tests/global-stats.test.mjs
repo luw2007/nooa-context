@@ -158,5 +158,87 @@ describe("buildGlobalOverview", () => {
     assert.equal(out.roi.compactionDrops, 1);
     assert.equal(out.roi.compactionTokensFreed, 80000);
     assert.ok(out.roi.warmHitDeltaPct !== null);
+    assert.ok(Array.isArray(out.modelBreakdown));
+    assert.equal(out.modelBreakdown.length, 1);
+    assert.equal(out.modelBreakdown[0].model, "gemini-4-neon");
+    assert.equal(out.modelBreakdown[0].sessions, 2);
+    assert.equal(out.modelBreakdown[0].governedSessions, 1);
+    assert.ok(out.modelBreakdown[0].avgPeakTokens > 0);
+  });
+
+  it("attributes turns per actual model across orchestrator sessions with zero double counting", () => {
+    const orchPath = writeJsonl("orch-global.jsonl", [
+      { step_index: 0, type: "USER_INPUT", content: "Start" },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon",
+        input_tokens: 20000,
+        cache_read_tokens: 0,
+        tool_calls: [{ name: "exit_plan_mode", args: {} }]
+      },
+      { step_index: 2, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "Plan mode is off: this turn runs on the execution model." },
+      {
+        step_index: 3,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-hydrogen",
+        input_tokens: 22000,
+        cache_read_tokens: 0
+      },
+      {
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-hydrogen",
+        input_tokens: 2000,
+        cache_read_tokens: 22000
+      },
+      { step_index: 5, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "[plan review] Plan mode is on: this turn runs on the planning model." },
+      {
+        step_index: 6,
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon",
+        input_tokens: 6000,
+        cache_read_tokens: 20000
+      }
+    ]);
+    store.upsertArchive({ conversationId: "orch-conv", tag: "m1", summary: "Archived" });
+    const out = buildGlobalOverview({
+      store,
+      conversations: [
+        {
+          conversationId: "orch-conv",
+          product: "antigravity",
+          title: "Orch Session",
+          updatedAt: "2026-12-05T00:00:00Z",
+          transcriptPath: orchPath
+        }
+      ]
+    });
+
+    assert.equal(out.sessions[0].sessionMode, "orchestrator");
+    assert.deepEqual(out.sessions[0].modelsUsed, ["gemini-4-neon", "gemini-4-hydrogen"]);
+    assert.equal(out.modelBreakdown.length, 2);
+    const totalModelMiss = out.modelBreakdown.reduce((acc, m) => acc + m.totalMissTokens, 0);
+    assert.equal(totalModelMiss, out.sessions[0].totalMissTokens);
+    assert.equal(out.sessions[0].cacheBreaks, 0);
+
+    // R2-13: manualSwitchCount exported for manual A -> B -> A sessions
+    const abaPath = writeJsonl("aba-global.jsonl", [
+      { step_index: 0, type: "USER_INPUT", content: "1" },
+      { step_index: 1, type: "PLANNER_RESPONSE", model: "mA", input_tokens: 20000, cache_read_tokens: 0 },
+      { step_index: 2, type: "USER_INPUT", content: "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from A to B.</USER_SETTINGS_CHANGE>" },
+      { step_index: 3, type: "PLANNER_RESPONSE", model: "mB", input_tokens: 21000, cache_read_tokens: 0 },
+      { step_index: 4, type: "USER_INPUT", content: "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from B to A.</USER_SETTINGS_CHANGE>" },
+      { step_index: 5, type: "PLANNER_RESPONSE", model: "mA", input_tokens: 2000, cache_read_tokens: 20000 }
+    ]);
+    store.upsertArchive({ conversationId: "aba-conv", tag: "m1", summary: "ABA" });
+    const abaOut = buildGlobalOverview({
+      store,
+      conversations: [
+        { conversationId: "aba-conv", product: "antigravity", title: "ABA", updatedAt: "2026-12-05T00:00:00Z", transcriptPath: abaPath }
+      ]
+    });
+    assert.equal(abaOut.sessions[0].sessionMode, "model_switch");
+    assert.equal(abaOut.sessions[0].manualSwitchCount, 2);
   });
 });

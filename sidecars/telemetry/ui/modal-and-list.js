@@ -4,6 +4,7 @@ const modalState = {
   reqSeq: 0,
   mode: "step",
   stepIndex: null,
+  rowSeq: null,
   nextOffset: 0,
   totalChars: 0,
   loadedChars: 0,
@@ -40,6 +41,7 @@ function openStaticTextModal({ title, meta, fullText }) {
   modalState.open = true;
   modalState.mode = "static";
   modalState.stepIndex = null;
+  modalState.rowSeq = null;
   modalState.staticFullText = String(fullText || "");
   modalState.totalChars = modalState.staticFullText.length;
   modalState.nextOffset = 0;
@@ -75,6 +77,7 @@ function openStepModal(item) {
   modalState.open = true;
   modalState.mode = "step";
   modalState.stepIndex = item.stepIndex;
+  modalState.rowSeq = Number.isFinite(Number(item.rowSeq)) ? Number(item.rowSeq) : null;
   modalState.nextOffset = 0;
   modalState.totalChars = 0;
   modalState.loadedChars = 0;
@@ -123,6 +126,7 @@ async function loadMoreStepChunk(isInitial = false) {
       offset: String(offset),
       limit: String(MODAL_CHUNK_LIMIT)
     });
+    if (modalState.rowSeq !== null) q.set("rowSeq", String(modalState.rowSeq));
     const res = await fetchJson(`/api/step?${q.toString()}`);
     if (seq !== modalState.reqSeq) return;
     if (!res.found) {
@@ -157,6 +161,43 @@ function closeRawModal() {
   document.getElementById("raw-modal-backdrop").classList.add("hidden");
 }
 
+function openConfirmModal({ title, message, confirmText, cancelText }) {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="modal-dialog confirm-modal-dialog" role="alertdialog" aria-modal="true">
+        <div class="modal-header">
+          <div class="modal-head-text">
+            <div class="modal-title">${esc(title)}</div>
+          </div>
+        </div>
+        <div class="confirm-modal-body">${esc(message)}</div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" class="confirm-cancel-btn">${esc(cancelText || t("取消", "Cancel"))}</button>
+          <button type="button" class="btn-relay-rec confirm-ok-btn">${esc(confirmText || t("确认", "Confirm"))}</button>
+        </div>
+      </div>
+    `;
+    const cleanup = (result) => {
+      window.removeEventListener("keydown", onKeyDown);
+      backdrop.remove();
+      resolve(result);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cleanup(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) cleanup(false);
+    });
+    backdrop.querySelector(".confirm-cancel-btn").addEventListener("click", () => cleanup(false));
+    backdrop.querySelector(".confirm-ok-btn").addEventListener("click", () => cleanup(true));
+    document.body.appendChild(backdrop);
+    backdrop.querySelector(".confirm-cancel-btn").focus();
+  });
+}
+
 function renderStepListHtml(items) {
   if (!items || items.length === 0) {
     return `<div class="empty">${t("无记录", "No items")}</div>`;
@@ -170,7 +211,7 @@ function renderStepListHtml(items) {
     return `
       <div class="step-item" data-item-idx="${idx}" data-step-index="${esc(it.stepIndex)}">
         <div class="step-head">
-          <span class="step-label">#${esc(it.stepIndex)} · ${esc(it.label)}</span>
+          <span class="step-label">${esc(it.label)}</span>
           <span class="mono">${esc(fmtK(it.tokens))} (${esc(it.sharePct)}%)</span>
         </div>
         <div class="step-sub">

@@ -23,6 +23,16 @@ A zero-dependency, cache-safe model-driven context management & quantifiable tel
 4. **SQLite FTS5 Archive & Checkpoint Store (`lib/store.mjs`)**: Zero-dependency `node:sqlite` store for signal state, tagged milestone summaries, and LSM-merged checkpoints.
 5. **MCP Server (`server.mjs`)**: Exposes `nooa_status`, `nooa_archive`, `nooa_retrieve`, and `nooa_checkpoint`.
 
+## Slash Subcommands
+
+Trigger the three Sidecar Hero actions directly from chat without opening the UI:
+
+| Command | Sidecar Button | Action |
+| :--- | :--- | :--- |
+| `/nooa-context new` | 新开对话 (`Relay`) | Save an LSM-merged checkpoint and start a clean new conversation via `ConversationService/CreateConversation` |
+| `/nooa-context compact` | `/compact` | Persist a checkpoint and output a ready-to-run `/compact` command anchored on NOOA archives |
+| `/nooa-context export` | 导出 (`Export`) | Save and output the full LSM-merged markdown handoff pack |
+
 ## Strategy Presets & Configuration
 
 Configurable via Sidecar UI (`POST /api/config`, global or per-session override), `settings.json`, or `NOOA_CTX_*` environment variables:

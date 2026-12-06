@@ -28,8 +28,13 @@ const state = {
   effectiveTheme: "dark",
   lang: "zh",
   cfgScope: null,
+  settingsOpen: false,
+  globalConfig: null,
   focusedCard: { session: "req-card", global: "global-detail-card" },
-  collapsedCards: {}
+  collapsedCards: {},
+  chartFilters: { cached: true, miss: true, hit: true, break: true, compact: true },
+  chartTrackFilter: null,
+  chartRange: null
 };
 let searchTimer = null;
 
@@ -58,6 +63,20 @@ function t(zh, en) {
   return state.lang === "en" ? en : zh;
 }
 
+function shortModelName(model) {
+  return String(model || "unknown").replace(/^gemini-4-/, "");
+}
+
+function trackTimer(track) {
+  const ttl = Number(state.session?.thresholds?.ttlSeconds) || 300;
+  const idle = track?.lastCreatedAt
+    ? Math.max(0, Math.floor((Date.now() - new Date(track.lastCreatedAt).getTime()) / 1000))
+    : NaN;
+  if (!Number.isFinite(idle)) return { cold: true, label: "--" };
+  const left = Math.max(0, ttl - idle);
+  return { cold: idle >= ttl, label: idle >= ttl ? `cold ${Math.floor(idle / 60)}m` : `warm ${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` };
+}
+
 function segLabel(seg) {
   if (!seg) return "";
   return state.lang === "en" ? (seg.labelEn || seg.labelZh || seg.key || "") : (seg.labelZh || seg.labelEn || seg.key || "");
@@ -82,6 +101,14 @@ function langIconSvg() {
 
 function refreshIconSvg() {
   return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v3h-3"/></svg>`;
+}
+
+function settingsIconSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>`;
+}
+
+function chevronIconSvg() {
+  return `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>`;
 }
 
 function themeIconSvg(pref) {
@@ -114,6 +141,12 @@ function applyStaticI18n() {
     langBtn.title = t("语言：中文 · 点击切换为 English", "Language: English · Click to switch to 中文");
     langBtn.setAttribute("aria-label", langBtn.title);
   }
+  const settingsBtn = document.getElementById("settings-btn");
+  if (settingsBtn) {
+    settingsBtn.innerHTML = settingsIconSvg();
+    settingsBtn.title = t("设置（水位线、策略与阈值）", "Settings (Watermark, Policy & Thresholds)");
+    settingsBtn.setAttribute("aria-label", settingsBtn.title);
+  }
   const refreshBtn = document.getElementById("refresh-btn");
   if (refreshBtn) {
     refreshBtn.innerHTML = refreshIconSvg();
@@ -138,28 +171,31 @@ function applyStaticI18n() {
   setText("chart-card-title", "上下文与缓存趋势", "Context & Cache Trend");
   const sessionLegend = document.getElementById("session-chart-legend");
   if (sessionLegend) {
-    sessionLegend.innerHTML = `
-      <span><i class="dot" style="background:var(--nc-green)"></i>${t("热缓存", "Cached")}</span>
-      <span><i class="dot" style="background:var(--nc-amber)"></i>${t("未命中", "Miss")}</span>
-      <span><i class="dot" style="background:var(--nc-cyan)"></i>${t("命中率", "Hit %")}</span>
-      <span><i class="dot" style="background:var(--nc-red)"></i>${t("中断", "Break")}</span>
-      <span><i class="dot" style="background:var(--nc-purple)"></i>${t("压缩", "Compact")}</span>
-    `;
+    const f = state.chartFilters || {};
+    const items = [
+      ["cached", "var(--nc-green)", "热缓存", "Cached", "", ""],
+      ["miss", "var(--nc-amber)", "未命中", "Miss", "", ""],
+      ["hit", "var(--nc-cyan)", "命中率", "Hit %", "含水位线（低于水位黄，掉零红）", "Includes watermark (amber below, red at 0%)"],
+      ["break", "var(--nc-red)", "中断", "Break", "掉零标红，低于水位下降标黄", "Red at 0%, amber on drops below watermark"],
+      ["compact", "var(--nc-purple)", "压缩", "Compact", "", ""]
+    ];
+    sessionLegend.innerHTML = items.map(([key, color, zh, en, tipZh, tipEn]) => {
+      const on = f[key] !== false;
+      const tipAttr = tipZh ? ` title="${esc(t(tipZh, tipEn))}"` : "";
+      return `<button type="button" class="legend-item${on ? "" : " inactive"}" data-series="${key}" aria-pressed="${on}"${tipAttr}><i class="dot" style="background:${color}"></i>${t(zh, en)}</button>`;
+    }).join("");
   }
-  setText("prev-turn-btn", "上一轮", "Prev");
-  setText("next-turn-btn", "下一轮", "Next");
 
   setText("tab-compose-btn", "构成", "Mix");
   if (!state.request?.found) {
-    setText("req-card-title", "单轮明细拆解", "Turn Breakdown");
+    setText("req-card-title", "Turn -", "Turn -");
     setText("tab-diagnose-btn", "诊断", "Diagnose");
-    setText("tab-delta-btn", "本轮新增", "Delta");
+    setText("tab-delta-btn", "新增", "Delta");
     setText("tab-top-btn", "大体积", "Top");
-    setText("tab-nooa-btn", "记忆库", "Memory");
+    setText("tab-nooa-btn", "记忆", "Memory");
   }
 
-  setText("global-chart-title", "跨会话峰值与命中趋势", "Cross-Session Peak & Hit Trend");
-  setText("global-chart-hint", "点击柱条切入会话", "Click bar to inspect");
+  setText("global-chart-title", "跨会话峰值与命中", "Cross-Session Peak & Hit");
   const globalLegend = document.getElementById("global-chart-legend");
   if (globalLegend) {
     globalLegend.innerHTML = `
@@ -168,18 +204,18 @@ function applyStaticI18n() {
       <span><i class="dot" style="background:var(--nc-green)"></i>${t("稳态命中", "Warm Hit")}</span>
     `;
   }
-  setText("global-detail-title", "会话与方案明细", "Sessions & Details");
-  setText("global-detail-pin", "常驻", "Pinned");
-  setTitle("global-detail-pin", "全局视图核心列表常驻展开，不可收起", "Pinned open in Global view");
-  setText("gtab-compare-btn", "原理对比", "Compare");
+  setText("global-detail-title", "会话巡检", "Sessions");
+  setText("gtab-compare-btn", "对比", "Compare");
   if (!state.globalData) {
-    setText("gtab-sessions-btn", "会话列表", "Sessions");
+    setText("gtab-sessions-btn", "会话", "Sessions");
     setText("gtab-archives-btn", "归档", "Archives");
-    setText("gtab-checkpoints-btn", "检查点", "Checkpoints");
+    setText("gtab-checkpoints-btn", "检查点", "CP");
   }
 
   setText("modal-copy-btn", "复制", "Copy");
   setText("modal-close-btn", "关闭", "Close");
+  setText("settings-modal-title", "设置", "Settings");
+  setText("settings-modal-close-btn", "关闭", "Close");
 }
 
 function applyLang(lang = state.lang, persist = false) {
@@ -199,6 +235,9 @@ function applyLang(lang = state.lang, persist = false) {
   }
   if (state.globalData) {
     renderGlobalView();
+  }
+  if (state.settingsOpen && typeof renderSettingsModal === "function") {
+    renderSettingsModal();
   }
   syncAllCardStates();
 }
@@ -233,6 +272,9 @@ function applyTheme(pref = state.themePref, persist = false) {
   if (prevEffective !== state.effectiveTheme) {
     if (state.session) renderChart();
     if (state.globalData) renderGlobalChart(state.globalData.chartSessions || []);
+  }
+  if (state.settingsOpen && typeof renderSettingsModal === "function") {
+    renderSettingsModal();
   }
 }
 
@@ -308,14 +350,15 @@ async function copyTextWithFeedback(btn, text, okLabel = t("已复制", "Copied"
 function buildCompactCommand(sessionData, diag) {
   const archTagsStr = (sessionData?.nooa?.archives || []).map((a) => a.tag).slice(0, 4).join(", ") || t("无", "none");
   const dupNames = (diag?.duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
+  const cmdPrefix = "[/compact](slashCommand;compact)";
   if (state.lang === "en") {
     return dupNames
-      ? `/compact Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
-      : `/compact Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
+      ? `${cmdPrefix} Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
+      : `${cmdPrefix} Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
   }
   return dupNames
-    ? `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-    : `/compact 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
+    ? `${cmdPrefix} 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
+    : `${cmdPrefix} 保留目标与已验证不变量，并依据 NOOA 归档 [${archTagsStr}]`;
 }
 
 function esc(s) {
@@ -332,6 +375,25 @@ function fmtK(n) {
   if (abs >= 1000000) return `${(n / 1000000).toFixed(2)}M`;
   if (abs >= 1000) return `${(n / 1000).toFixed(1)}K`;
   return String(n);
+}
+
+function fmtTimeHHMM(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function fmtTimeHHMMSS(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
 }
 
 async function fetchJson(url) {
@@ -366,8 +428,25 @@ async function postJson(url, body) {
 function updateTtlPill() {
   const pill = document.getElementById("ttl-pill");
   const turns = state.session?.turns || [];
-  const last = turns[turns.length - 1];
+  const summary = state.session?.summary;
+  const orchestrator = summary?.sessionMode === "orchestrator";
+  const last = orchestrator && summary.incomingTrack?.lastCreatedAt
+    ? { createdAt: summary.incomingTrack.lastCreatedAt }
+    : turns[turns.length - 1];
   const ttlSeconds = state.session?.thresholds?.ttlSeconds || 300;
+  pill.title = "";
+  if (orchestrator) {
+    const tracks = summary.tracks || [];
+    pill.title = ["planner", "executor"].map((role) => `${role === "planner" ? "Plan" : "Exec"}: ${trackTimer(tracks.find((track) => track.role === role)).label}`).join(" · ");
+    document.querySelectorAll(".track-tag[data-track]").forEach((el) => {
+      const role = el.dataset.track;
+      const track = tracks.find((item) => item.role === role);
+      if (!track) return;
+      const timer = trackTimer(track);
+      const label = role === "planner" ? "Plan" : "Exec";
+      el.title = `${label} · ${track.model || "unknown"} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label}`;
+    });
+  }
   if (!last || !last.createdAt) {
     pill.className = "pill pill-cold";
     pill.textContent = "TTL --";
@@ -567,6 +646,8 @@ async function selectConversation(cid, { manual = false } = {}) {
   if (!cid) return;
   state.conversationId = cid;
   state.selectedTurn = null;
+  state.chartTrackFilter = null;
+  state.chartRange = null;
   state.drillFilter = null;
   state.drillPageData = null;
   state.topPage = 1;
