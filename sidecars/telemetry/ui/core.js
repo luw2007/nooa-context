@@ -26,6 +26,8 @@ const state = {
   globalTab: "sessions",
   themePref: "auto",
   effectiveTheme: "dark",
+  palette: "default",
+  paletteMenuOpen: false,
   lang: "zh",
   cfgScope: null,
   settingsOpen: false,
@@ -111,6 +113,18 @@ function chevronIconSvg() {
   return `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>`;
 }
 
+const COLOR_PALETTES = Object.freeze([
+  { id: "default", zh: "NOOA 默认", en: "NOOA Default", dark: ["#121a26", "#10b981", "#f59e0b", "#38bdf8"], light: ["#ffffff", "#059669", "#d97706", "#0284c7"] },
+  { id: "catppuccin", zh: "Catppuccin", en: "Catppuccin", dark: ["#1e1e2e", "#a6e3a1", "#f9e2af", "#89dceb"], light: ["#eff1f5", "#40a02b", "#df8e1d", "#04a5e5"] },
+  { id: "tokyo-night", zh: "Tokyo Night", en: "Tokyo Night", dark: ["#1a1b26", "#73daca", "#e0af68", "#7dcfff"], light: ["#e1e2e7", "#387068", "#8c6c3e", "#007197"] },
+  { id: "nord", zh: "Nord", en: "Nord", dark: ["#2e3440", "#8fbcbb", "#ebcb8b", "#88c0d0"], light: ["#eceff4", "#2e7d6b", "#b8862b", "#3b7ea1"] },
+  { id: "gruvbox", zh: "Gruvbox", en: "Gruvbox", dark: ["#282828", "#8ec07c", "#fabd2f", "#83a598"], light: ["#fbf1c7", "#427b58", "#b57614", "#076678"] }
+]);
+
+function paletteIconSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2a6 6 0 1 0 0 12h1.2a1.6 1.6 0 0 0 1.2-2.7 1.3 1.3 0 0 1 1-2.1h.8A2.8 2.8 0 0 0 15 6.4C15 3.9 11.9 2 8 2z"/><circle cx="5.4" cy="6.4" r=".7" fill="currentColor" stroke="none"/><circle cx="8" cy="5" r=".7" fill="currentColor" stroke="none"/><circle cx="10.7" cy="6.2" r=".7" fill="currentColor" stroke="none"/><circle cx="5.2" cy="9.5" r=".7" fill="currentColor" stroke="none"/></svg>`;
+}
+
 function themeIconSvg(pref) {
   if (pref === "light") {
     return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>`;
@@ -141,6 +155,14 @@ function applyStaticI18n() {
     langBtn.title = t("语言：中文 · 点击切换为 English", "Language: English · Click to switch to 中文");
     langBtn.setAttribute("aria-label", langBtn.title);
   }
+  const paletteBtn = document.getElementById("palette-toggle-btn");
+  if (paletteBtn) {
+    const curPal = COLOR_PALETTES.find((p) => p.id === state.palette) || COLOR_PALETTES[0];
+    paletteBtn.innerHTML = paletteIconSvg();
+    paletteBtn.title = t(`配色：${curPal.zh} · 点击切换`, `Palette: ${curPal.en} · Click to switch`);
+    paletteBtn.setAttribute("aria-label", paletteBtn.title);
+  }
+  renderPaletteMenu();
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
     settingsBtn.innerHTML = settingsIconSvg();
@@ -270,12 +292,106 @@ function applyTheme(pref = state.themePref, persist = false) {
     btn.setAttribute("aria-label", btn.title);
   }
   if (prevEffective !== state.effectiveTheme) {
+    renderPaletteMenu();
     if (state.session) renderChart();
     if (state.globalData) renderGlobalChart(state.globalData.chartSessions || []);
   }
   if (state.settingsOpen && typeof renderSettingsModal === "function") {
     renderSettingsModal();
   }
+}
+
+function renderPaletteMenu() {
+  const menu = document.getElementById("palette-menu");
+  if (!menu) return;
+  const modeKey = state.effectiveTheme === "light" ? "light" : "dark";
+  menu.innerHTML = `
+    <div class="palette-menu-head">
+      <span>${t("配色方案", "Color Palette")}</span>
+      <span class="mono">MIT</span>
+    </div>
+    ${COLOR_PALETTES.map((p) => {
+      const active = p.id === state.palette;
+      const swatches = p[modeKey].map((hex) => `<i class="palette-swatch" style="background:${hex}"></i>`).join("");
+      return `<button type="button" class="palette-opt${active ? " active" : ""}" role="menuitemradio" aria-checked="${active}" data-palette-id="${p.id}">
+        <span class="palette-opt-left">
+          <span class="palette-swatches">${swatches}</span>
+          <span>${esc(t(p.zh, p.en))}</span>
+        </span>
+        <span class="palette-check">${active ? "✓" : ""}</span>
+      </button>`;
+    }).join("")}
+  `;
+  menu.querySelectorAll("[data-palette-id]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      applyPalette(btn.getAttribute("data-palette-id"), true);
+      setPaletteMenuOpen(false);
+    });
+  });
+}
+
+function setPaletteMenuOpen(open) {
+  state.paletteMenuOpen = Boolean(open);
+  const menu = document.getElementById("palette-menu");
+  const btn = document.getElementById("palette-toggle-btn");
+  if (menu) menu.classList.toggle("hidden", !state.paletteMenuOpen);
+  if (btn) btn.setAttribute("aria-expanded", String(state.paletteMenuOpen));
+  if (state.paletteMenuOpen) renderPaletteMenu();
+}
+
+function applyPalette(paletteId = state.palette, persist = false) {
+  const match = COLOR_PALETTES.find((p) => p.id === paletteId) || COLOR_PALETTES[0];
+  state.palette = match.id;
+  if (match.id === "default") {
+    document.documentElement.removeAttribute("data-palette");
+  } else {
+    document.documentElement.setAttribute("data-palette", match.id);
+  }
+  if (persist) {
+    try { localStorage.setItem("nooa-palette", match.id); } catch {}
+  }
+  const btn = document.getElementById("palette-toggle-btn");
+  if (btn) {
+    btn.innerHTML = paletteIconSvg();
+    btn.title = t(`配色：${match.zh} · 点击切换`, `Palette: ${match.en} · Click to switch`);
+    btn.setAttribute("aria-label", btn.title);
+  }
+  renderPaletteMenu();
+  if (state.session) renderChart();
+  if (state.globalData) renderGlobalChart(state.globalData.chartSessions || []);
+}
+
+function hitRateColor(pct, watermark = 90, { zeroIsMuted = false } = {}) {
+  const val = Number(pct) || 0;
+  if (zeroIsMuted && val <= 0) return "var(--nc-muted)";
+  const wm = Math.max(50, Math.min(100, Number(watermark) || 90));
+  if (val >= wm) return "var(--nc-green)";
+  if (val >= Math.max(70, wm - 10)) return "var(--nc-lime)";
+  if (val >= 65) return "var(--nc-amber)";
+  if (val >= 45) return "var(--nc-orange)";
+  return "var(--nc-red)";
+}
+
+function contextPressureColor(activeTokens, envTokens, { unacked = false } = {}) {
+  if (unacked) return "var(--nc-red)";
+  const active = Number(activeTokens) || 0;
+  const ref = Number(envTokens) > 0 ? Number(envTokens) : 250000;
+  const ratio = ref > 0 ? active / ref : 0;
+  if (ratio >= 1) return "var(--nc-red)";
+  if (ratio >= 0.85) return "var(--nc-orange)";
+  if (ratio >= 0.65 || active >= 150000) return "var(--nc-amber)";
+  if (ratio >= 0.4) return "var(--nc-lime)";
+  return "var(--nc-green)";
+}
+
+function missTokensColor(tokens, { neutral = "var(--nc-text)" } = {}) {
+  const miss = Number(tokens) || 0;
+  if (miss >= 1000000) return "var(--nc-red)";
+  if (miss >= 500000) return "var(--nc-orange)";
+  if (miss >= 250000) return "var(--nc-amber)";
+  if (miss >= 100000) return "var(--nc-lime)";
+  return neutral;
 }
 
 function cycleTheme() {
@@ -286,33 +402,25 @@ function cycleTheme() {
 }
 
 function chartPalette() {
-  if (state.effectiveTheme === "light") {
-    return {
-      axis: "#cbd5e1",
-      muted: "#475569",
-      activeLine: "#0f172a",
-      normalDot: "#334155",
-      cyan: "#0284c7",
-      amber: "#d97706",
-      green: "#059669",
-      red: "#e11d48",
-      purple: "#7c3aed",
-      cacheArea: "rgba(5,150,105,0.18)",
-      uncachedArea: "rgba(217,119,6,0.24)"
-    };
-  }
+  const isLight = state.effectiveTheme === "light";
+  const cs = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null;
+  const cv = (name, fb) => (cs ? cs.getPropertyValue(name).trim() : "") || fb;
+  const green = cv("--nc-green", isLight ? "#059669" : "#10b981");
+  const amber = cv("--nc-amber", isLight ? "#d97706" : "#f59e0b");
   return {
-    axis: "#243247",
-    muted: "#94a3b8",
-    activeLine: "#e2e8f0",
-    normalDot: "#e2e8f0",
-    cyan: "#38bdf8",
-    amber: "#f59e0b",
-    green: "#10b981",
-    red: "#f43f5e",
-    purple: "#a78bfa",
-    cacheArea: "rgba(16,185,129,0.22)",
-    uncachedArea: "rgba(245,158,11,0.35)"
+    axis: cv("--nc-border", isLight ? "#cbd5e1" : "#243247"),
+    muted: cv("--nc-muted", isLight ? "#475569" : "#94a3b8"),
+    activeLine: cv("--nc-text", isLight ? "#0f172a" : "#e2e8f0"),
+    normalDot: cv("--nc-text", isLight ? "#334155" : "#e2e8f0"),
+    cyan: cv("--nc-cyan", isLight ? "#0284c7" : "#38bdf8"),
+    lime: cv("--nc-lime", isLight ? "#65a30d" : "#84cc16"),
+    amber,
+    orange: cv("--nc-orange", isLight ? "#ea580c" : "#f97316"),
+    green,
+    red: cv("--nc-red", isLight ? "#e11d48" : "#f43f5e"),
+    purple: cv("--nc-purple", isLight ? "#7c3aed" : "#a78bfa"),
+    cacheArea: `color-mix(in srgb, ${green} ${isLight ? "18%" : "22%"}, transparent)`,
+    uncachedArea: `color-mix(in srgb, ${amber} ${isLight ? "24%" : "35%"}, transparent)`
   };
 }
 
@@ -586,7 +694,7 @@ function renderConvDropdown() {
       ? `<span class="conv-alert-reason">${esc(reasons.join(" · "))}</span>`
       : "";
     const missTok = Number(c.totalMissTokens) || 0;
-    const missColor = missTok >= 500000 ? "var(--nc-red)" : (missTok >= 200000 ? "var(--nc-amber)" : "var(--nc-muted)");
+    const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
     const missTag = missTok > 0
       ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中 Token 总量 sum(token miss)", "Total uncached tokens across session sum(token miss)")}">Miss ${esc(fmtK(missTok))}</span>`
       : "";

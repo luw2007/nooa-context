@@ -252,7 +252,7 @@ function renderRequestPanel(restoreSearchFocus = false) {
       envelope_notice: t("已超提醒线", "Over Notice")
     };
     const displayStatusLabel = diagStatusMap[reg.key] || (state.lang === "en" ? "Healthy" : (reg.labelZh || "状态健康"));
-    const statusColor = reg.key === "envelope_notice" ? "var(--nc-red)" : (reg.key === "cold" ? "var(--nc-cyan)" : (reg.key === "storm" ? "var(--nc-amber)" : "var(--nc-green)"));
+    const statusColor = (reg.key === "envelope_notice" || reg.key === "cold") ? "var(--nc-red)" : (reg.key === "storm" ? "var(--nc-amber)" : "var(--nc-green)");
 
     const dupHtml = diag.duplicateReads.length > 0
       ? diag.duplicateReads.map((d, idx) => `

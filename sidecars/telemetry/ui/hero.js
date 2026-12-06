@@ -456,9 +456,7 @@ function renderHero() {
   };
   const displayRegimeLabel = plainStatusMap[effectiveRegimeKey] || effectiveRegimeLabel;
   const warmHitVal = Number(s.warmCacheHitPct) > 0 ? Number(s.warmCacheHitPct) : (Number(s.sessionCacheHitPct) || 0);
-  const warmHitColor = warmHitVal >= curHitWatermark
-    ? "var(--nc-green)"
-    : (warmHitVal >= 60 ? "var(--nc-amber)" : ((s.totalTurns || 0) >= 2 ? "var(--nc-red)" : "var(--nc-muted)"));
+  const warmHitColor = hitRateColor(warmHitVal, curHitWatermark, { zeroIsMuted: (s.totalTurns || 0) < 2 });
   const warmHitTip = isOrchestrator
     ? (() => {
         const planTr = tracks.find((tr) => tr.role === "planner");
@@ -473,15 +471,12 @@ function renderHero() {
         `Warm hit ${warmHitVal}% · All ${s.sessionCacheHitPct ?? 0}% · Reused ${fmtK(s.totalCacheReadTokens || 0)}`
       );
   const missTotal = Number(s.totalMissTokens) || 0;
-  const missColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "var(--nc-text)");
-  const missSubColor = missTotal >= 500000 ? "var(--nc-red)" : (missTotal >= 200000 ? "var(--nc-amber)" : "inherit");
-  const isDanger = Boolean(effectiveColdOpportunity || reg.unackedOverEnvelope || reg.envelopeExceeded);
-  const isWarn = !isDanger && Boolean((envTok > 0 && active >= envTok * 0.85) || active >= 150000 || (diag && diag.issueCount > 0) || effectiveRegimeKey === "storm");
-  const kpiColorCls = isDanger ? "kpi-red" : (isWarn ? "kpi-amber" : "kpi-green");
+  const missColor = missTokensColor(missTotal, { neutral: "var(--nc-text)" });
+  const ctxColor = contextPressureColor(active, envTok, { unacked: reg.unackedOverEnvelope });
   const hitVal = liveColdByTtl ? 0 : (s.lastTurnCacheHitPct ?? 0);
   const hitColor = liveColdByTtl
     ? "var(--nc-muted)"
-    : (hitVal <= 0 ? "var(--nc-red)" : (hitVal < curHitWatermark ? "var(--nc-amber)" : "var(--nc-green)"));
+    : hitRateColor(hitVal, curHitWatermark);
 
   const ICON_COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H3.7A1.2 1.2 0 0 0 2.5 3.7v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8"/></svg>`;
   const ICON_RELAY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5"/><path d="M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3"/></svg>`;
@@ -508,8 +503,8 @@ function renderHero() {
       <div class="hero-main-grid">
         <div class="hero-primary-col">
           <div class="kpi-row">
-            <span><span class="kpi-val mono ${kpiColorCls}">${esc(fmtK(active))}</span> <span class="muted mono" style="font-size:10.5px;">/ ${esc(fmtK(Math.round(cap)))}</span></span>
-            <span class="mono" style="font-size:15px;font-weight:700;color:${hitColor};" title="${t(`缓存命中率水位线: ${curHitWatermark}%（低于水位黄，掉零红）`, `Cache hit watermark: ${curHitWatermark}% (amber below, red at 0%)`)}">${esc(hitVal)}% <span style="font-size:9.5px;font-weight:400;color:var(--nc-muted);">${t("命中", "Hit")}</span></span>
+            <span><span class="kpi-val mono" style="color:${ctxColor};">${esc(fmtK(active))}</span> <span class="muted mono" style="font-size:10.5px;">/ ${esc(fmtK(Math.round(cap)))}</span></span>
+            <span class="mono" style="font-size:15px;font-weight:700;color:${hitColor};" title="${t(`缓存命中率水位线: ${curHitWatermark}%（5 级色阶平滑过渡）`, `Cache hit watermark: ${curHitWatermark}% (5-tier scale)`)}">${esc(hitVal)}% <span style="font-size:9.5px;font-weight:400;color:var(--nc-muted);">${t("命中", "Hit")}</span></span>
           </div>
           <div class="budget-wrap">
             <div style="width:${cacheW}%;background:var(--nc-green)"></div>

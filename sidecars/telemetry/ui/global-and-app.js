@@ -5,7 +5,8 @@ function renderGlobalView() {
   const roi = g.roi;
 
   const healthPill = document.getElementById("global-health-pill");
-  if (ex.hookTriggeredCacheBreaks === 0) {
+  const brkCount = Number(ex.hookTriggeredCacheBreaks) || 0;
+  if (brkCount === 0) {
     healthPill.className = "pill pill-warm";
     healthPill.textContent = t("零击穿", "0 Breaks");
     healthPill.title = t(
@@ -13,8 +14,8 @@ function renderGlobalView() {
       `Zero hook cache breaks · ${ex.governedSessions} governed sessions`
     );
   } else {
-    healthPill.className = "pill pill-partial";
-    healthPill.textContent = `${t("断档", "Breaks")} ${ex.hookTriggeredCacheBreaks}`;
+    healthPill.className = brkCount >= 6 ? "pill pill-cold" : (brkCount >= 3 ? "pill pill-ttl-urgent" : "pill pill-partial");
+    healthPill.textContent = `${t("断档", "Breaks")} ${brkCount}`;
   }
 
   const baseHit = roi.baselineWarmHitPct;
@@ -22,31 +23,34 @@ function renderGlobalView() {
     roi.warmHitDeltaPct !== null
       ? `${roi.warmHitDeltaPct >= 0 ? "+" : ""}${roi.warmHitDeltaPct}% ${t("vs 基线", "vs Base")}`
       : t("无基线对比", "No baseline");
+  const deltaHitColor =
+    roi.warmHitDeltaPct === null
+      ? "var(--nc-muted)"
+      : (roi.warmHitDeltaPct >= 0 ? "var(--nc-green)" : (roi.warmHitDeltaPct >= -5 ? "var(--nc-orange)" : "var(--nc-red)"));
   const baseHitDisplay = baseHit !== null ? `${baseHit}%` : t("无样本", "N/A");
   const baseHitWidth = baseHit !== null ? Math.min(100, baseHit) : 0;
 
-  const deltaPillCls =
-    roi.warmHitDeltaPct !== null && roi.warmHitDeltaPct < 0 ? "pill-partial" : "pill-warm";
-
+  const globalHitWm = Number(state.globalConfig?.cacheHitWatermarkPct || state.session?.thresholds?.cacheHitWatermarkPct || 90);
+  const globalHitColor = hitRateColor(roi.governedWarmHitPct, globalHitWm, { zeroIsMuted: (ex.governedSessions || 0) === 0 });
   const alertCount = (g.sessions || []).filter((s) => (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2).length;
-  const alertColor = alertCount > 0 ? "var(--nc-red)" : "var(--nc-green)";
+  const alertColor = alertCount === 0 ? "var(--nc-green)" : (alertCount <= 2 ? "var(--nc-amber)" : (alertCount <= 4 ? "var(--nc-orange)" : "var(--nc-red)"));
 
   document.getElementById("global-roi-card").innerHTML = `
     <div class="section-head card-head-clickable" id="global-roi-head" data-card-head="global-roi-card">
       <span class="section-title">${t("全局缓存命中", "Global Cache Hit")}</span>
       <div style="display:flex;align-items:center;gap:6px;">
-        <span class="mono" style="color:var(--nc-green);font-size:10.5px;font-weight:700;">${esc(deltaHitStr)}</span>
+        <span class="mono" style="color:${deltaHitColor};font-size:10.5px;font-weight:700;">${esc(deltaHitStr)}</span>
         <button id="toggle-global-roi-btn" class="chart-toggle-btn" type="button" aria-expanded="true" aria-label="${t("收起", "Collapse")}">${chevronIconSvg()}</button>
       </div>
     </div>
     <div id="global-roi-body" class="card-body-wrap" data-card-body="global-roi-card">
       <div class="kpi-row">
-        <span class="mono" style="font-size:21px;font-weight:700;color:var(--nc-green)">${esc(roi.governedWarmHitPct)}%</span>
+        <span class="mono" style="font-size:21px;font-weight:700;color:${globalHitColor}">${esc(roi.governedWarmHitPct)}%</span>
         <span class="mono muted" style="font-size:11px;">${t("复用", "Hits")} ${esc(fmtK(roi.governedCacheReadTokens))}</span>
       </div>
       <div class="cmp-row">
         <div class="cmp-head"><span>${t("NOOA 纳管", "NOOA Governed")}</span><span class="mono">${esc(roi.governedWarmHitPct)}%</span></div>
-        <div class="cmp-track"><div class="cmp-fill" style="width:${Math.min(100, roi.governedWarmHitPct)}%;background:var(--nc-green)"></div></div>
+        <div class="cmp-track"><div class="cmp-fill" style="width:${Math.min(100, roi.governedWarmHitPct)}%;background:${globalHitColor}"></div></div>
       </div>
       <div class="cmp-row">
         <div class="cmp-head"><span class="muted">${t(`基线 (${esc(ex.baselineSessions)}会话)`, `Baseline (${esc(ex.baselineSessions)})`)}</span><span class="mono muted">${esc(baseHitDisplay)}</span></div>
@@ -158,8 +162,9 @@ function renderGlobalDetail() {
       ? sortedSessions.map((s) => {
           const needsAlert = (s.warmHitPct > 0 && s.warmHitPct < 60) || s.tier >= 2;
           const missTok = Number(s.totalMissTokens) || 0;
-          const missColor = missTok >= 500000 ? "var(--nc-red)" : (missTok >= 200000 ? "var(--nc-amber)" : "var(--nc-muted)");
-          const hitColor = s.warmHitPct >= 80 ? "var(--nc-green)" : (s.warmHitPct >= 60 ? "var(--nc-amber)" : "var(--nc-red)");
+          const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
+          const wm = Number(state.globalConfig?.cacheHitWatermarkPct || state.session?.thresholds?.cacheHitWatermarkPct || 90);
+          const hitColor = hitRateColor(s.warmHitPct, wm);
           return `
           <div class="sess-row${needsAlert ? " sess-alert" : ""}" data-cid="${esc(s.conversationId)}">
             <div class="sess-top">
@@ -393,6 +398,11 @@ async function loadSession() {
 document.getElementById("mode-session-btn").addEventListener("click", () => setMode("session"));
 document.getElementById("mode-global-btn").addEventListener("click", () => setMode("global"));
 document.getElementById("lang-toggle-btn").addEventListener("click", toggleLang);
+document.getElementById("palette-toggle-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (state.convPickerOpen) setConvDropdownOpen(false);
+  setPaletteMenuOpen(!state.paletteMenuOpen);
+});
 document.getElementById("theme-toggle-btn").addEventListener("click", cycleTheme);
 document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
 document.getElementById("settings-modal-close-btn").addEventListener("click", closeSettingsModal);
@@ -429,9 +439,12 @@ let savedLang = "zh";
 try { savedLang = localStorage.getItem("nooa-lang") || "zh"; } catch {}
 let savedThemePref = "auto";
 try { savedThemePref = localStorage.getItem("nooa-theme-pref") || "auto"; } catch {}
+let savedPalette = "default";
+try { savedPalette = localStorage.getItem("nooa-palette") || "default"; } catch {}
 state.lang = savedLang === "en" ? "en" : "zh";
 applyStaticI18n();
 applyTheme(savedThemePref, false);
+applyPalette(savedPalette, false);
 
 new MutationObserver(() => {
   if (state.themePref === "auto") applyTheme("auto", false);
@@ -519,6 +532,14 @@ document.getElementById("conv-follow-btn").addEventListener("click", async () =>
 document.addEventListener("click", (e) => {
   if (state.convPickerOpen && !e.target.closest("#conv-picker-wrap")) {
     setConvDropdownOpen(false);
+  }
+  if (state.paletteMenuOpen && !e.target.closest("#palette-picker")) {
+    setPaletteMenuOpen(false);
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.paletteMenuOpen) {
+    setPaletteMenuOpen(false);
   }
 });
 document.getElementById("refresh-btn").addEventListener("click", async (e) => {

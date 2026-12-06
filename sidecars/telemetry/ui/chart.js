@@ -313,7 +313,7 @@ function renderChart() {
         const rawTop = (svgRect.top - wrapRect.top) + (ty / H) * svgRect.height;
         const clampedLeft = Math.max(78, Math.min(wrapRect.width - 78, rawLeft));
         const placeBelow = rawTop < 58;
-        const hitSpanColor = item.hitPct <= 0 ? "var(--nc-red)" : (item.hitPct < hitWatermark ? "var(--nc-amber)" : "var(--nc-green)");
+        const hitSpanColor = hitRateColor(item.hitPct, hitWatermark);
         tooltipEl.innerHTML = `
           <div class="dm-tooltip-head">
             <i class="dot" style="background:${dotColor}"></i>
