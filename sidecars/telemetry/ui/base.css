@@ -876,12 +876,15 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   flex-direction: column;
   gap: 4px;
   margin-bottom: 10px;
+  min-width: 0;
 }
 .cat-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   background: var(--nc-surface-2);
   border: 1px solid transparent;
   border-radius: 5px;
@@ -894,6 +897,7 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  flex: 1;
 }
 .cat-row > span.mono {
   white-space: nowrap;
@@ -918,6 +922,8 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   border-radius: 6px;
   border: 1px solid transparent;
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
 }
 .tool-item:hover {
   border-color: var(--nc-cyan);
@@ -961,12 +967,19 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
   align-items: center;
   gap: 6px;
   margin-bottom: 3px;
+  min-width: 0;
 }
 .tool-name {
   font-family: var(--nc-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.tool-top > .mono {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tool-track {
   height: 6px;
@@ -1147,20 +1160,29 @@ svg.chart { width: 100%; height: auto; display: block; user-select: none; -webki
 }
 .turn-split {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 6px;
+  width: 100%;
 }
-@media (min-width: 440px) {
+@container (min-width: 480px) {
   .turn-split {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
+    align-items: start;
   }
+}
+.turn-split .cat-list {
+  margin-bottom: 0;
 }
 .tool-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
+}
+.tool-list .tool-item {
+  margin-bottom: 0;
 }
 .sess-row.sess-alert {
   border-color: rgba(244, 63, 94, 0.35);
