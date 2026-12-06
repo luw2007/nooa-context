@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
+import { evaluatePostInvocation } from "../hooks/post-invocation.mjs";
 import { evaluatePreInvocation, handleSlashCommand, parseNooaSlashCommand } from "../hooks/pre-invocation.mjs";
 import { saveNooaConfig } from "../lib/config.mjs";
 import { NooaContextStore } from "../lib/store.mjs";
@@ -373,7 +374,11 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       args: "next phase"
     });
     assert.deepEqual(parseNooaSlashCommand("/nooa-context export"), { command: "export", args: "" });
+    assert.deepEqual(parseNooaSlashCommand("/nc new"), { command: "new", args: "" });
+    assert.deepEqual(parseNooaSlashCommand("/nc compact"), { command: "compact", args: "" });
+    assert.deepEqual(parseNooaSlashCommand("/nc export"), { command: "export", args: "" });
     assert.equal(parseNooaSlashCommand("请帮我修改 /nooa-context new 的逻辑"), null);
+    assert.equal(parseNooaSlashCommand("这里提到 /nc new 但不是指令"), null);
 
     const cid = "hook-slash-conv";
     const store = new NooaContextStore(tmpDb);
@@ -395,21 +400,30 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(compactOut.injectSteps[0].systemMessage.systemMessage, "");
     assert.match(compactOut.injectSteps[0].systemMessage.metadata.user_markdown, /\/compact .*phase-1/);
 
-    // 2) /nooa-context export writes scratch file and terminates
+    // 2) /nc export writes scratch file, auto-copies, and terminates
     const exportDir = path.join(tmpDir, "export-art");
+    const copiedTexts = [];
     const exportOut = await handleSlashCommand(
       {
         conversationId: cid,
         transcriptPath: tmpTranscript,
         artifactDirectoryPath: exportDir,
         invocationNum: 1,
-        lastUserInput: "/nooa-context export"
+        lastUserInput: "/nc export"
       },
-      { dbPath: tmpDb }
+      {
+        dbPath: tmpDb,
+        copyToClipboard: (txt) => {
+          copiedTexts.push(txt);
+          return true;
+        }
+      }
     );
     assert.equal(exportOut.terminationBehavior, "terminate");
     const exportedFile = path.join(exportDir, "scratch", "nooa-context-export.md");
     assert.ok(fs.existsSync(exportedFile));
+    assert.equal(copiedTexts.length, 1);
+    assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /已复制到剪贴板/);
     assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /nooa-context-export\.md/);
     assert.match(exportOut.injectSteps[0].systemMessage.metadata.user_markdown, /Completed auth refactor/);
 
@@ -447,5 +461,51 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       { dbPath: tmpDb }
     );
     assert.equal(skipped, null);
+  });
+
+  it("emits zero-token PostInvocation inline status bar only above thresholds with cooldown dedup", () => {
+    const cid = "hook-post-bar-conv";
+    const statePath = path.join(tmpDir, "post-bar-state.json");
+    const baseMs = Date.parse("2026-12-06T03:00:00.000Z");
+
+    // Healthy low context -> silent
+    writeTrajectory([{ uncached: 40000, cacheRead: 10000, createdAt: new Date(baseMs).toISOString() }]);
+    const low = evaluatePostInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, statePath, nowMs: baseMs + 5000 }
+    );
+    assert.deepEqual(low, {});
+
+    // Crosses envelope -> emits 1-line user_markdown with empty systemMessage (0 tokens to model)
+    writeTrajectory([
+      { uncached: 20000, cacheRead: 0, createdAt: new Date(baseMs).toISOString() },
+      { uncached: 40000, cacheRead: 320000, createdAt: new Date(baseMs + 10000).toISOString() }
+    ]);
+    const high1 = evaluatePostInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, statePath, envelopeTokens: 350000, cooldownTurns: 4, nowMs: baseMs + 15000 }
+    );
+    assert.equal(high1.terminationBehavior, undefined);
+    assert.equal(high1.injectSteps?.length, 1);
+    assert.equal(high1.injectSteps[0].systemMessage.systemMessage, "");
+    assert.match(high1.injectSteps[0].systemMessage.metadata.user_markdown, /sidecar:\/\/nooa-context\/telemetry\//);
+    assert.match(high1.injectSteps[0].systemMessage.metadata.user_markdown, /\/nc new/);
+
+    // Immediate repeat within cooldown -> silent (no mid-turn spam)
+    const high2 = evaluatePostInvocation(
+      { conversationId: cid, transcriptPath: tmpTranscript },
+      { dbPath: tmpDb, statePath, envelopeTokens: 350000, cooldownTurns: 4, nowMs: baseMs + 20000 }
+    );
+    assert.deepEqual(high2, {});
+
+    // Subprocess fails open on malformed stdin
+    const postHookPath = path.join(PLUGIN_DIR, "hooks", "post-invocation.mjs");
+    const bad = spawnSync("node", [postHookPath], {
+      input: "{not-json",
+      env: { ...process.env, NOOA_CTX_DB_PATH: tmpDb },
+      encoding: "utf8"
+    });
+    assert.equal(bad.status, 0);
+    assert.deepEqual(JSON.parse(bad.stdout.trim()), {});
   });
 });

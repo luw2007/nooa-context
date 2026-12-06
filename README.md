@@ -25,13 +25,13 @@ A zero-dependency, cache-safe model-driven context management & quantifiable tel
 
 ## Slash Subcommands
 
-Trigger the three Sidecar Hero actions directly from chat without opening the UI:
+Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports both `/nooa-context` and the short alias `/nc`; `compact` and `export` auto-copy to clipboard on macOS). When context crosses high-water or cold-window thresholds, `PostInvocation` also renders a 1-line zero-token status bar (`systemMessage: ""`) right above the input box.
 
-| Command | Sidecar Button | Action |
-| :--- | :--- | :--- |
-| `/nooa-context new` | 新开对话 (`Relay`) | Save an LSM-merged checkpoint and start a clean new conversation via `ConversationService/CreateConversation` |
-| `/nooa-context compact` | `/compact` | Persist a checkpoint and output a ready-to-run `/compact` command anchored on NOOA archives |
-| `/nooa-context export` | 导出 (`Export`) | Save and output the full LSM-merged markdown handoff pack |
+| Command | Short Alias | Sidecar Button | Action |
+| :--- | :--- | :--- | :--- |
+| `/nooa-context new` | `/nc new` | 新开对话 (`Relay`) | Build zero-inference recovery pack and start a clean new conversation via `ConversationService/CreateConversation` |
+| `/nooa-context compact` | `/nc compact` | `/compact` | Generate & auto-copy a ready-to-run `/compact` command anchored on NOOA archives and duplicate-read diagnostics |
+| `/nooa-context export` | `/nc export` | 导出 (`Export`) | Save & auto-copy the full LSM-merged markdown handoff pack |
 
 ## Strategy Presets & Configuration
 

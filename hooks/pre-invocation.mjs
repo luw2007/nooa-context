@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,20 @@ function buildZeroTokenUserMarkdown(markdown) {
   };
 }
 
+function copyTextToClipboard(text) {
+  if (process.platform !== "darwin" || typeof text !== "string" || !text) return false;
+  try {
+    execFileSync("pbcopy", [], {
+      input: text,
+      timeout: 300,
+      stdio: ["pipe", "ignore", "ignore"]
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function parseNooaSlashCommand(lastUserInput) {
   if (typeof lastUserInput !== "string" || !lastUserInput.trim()) return null;
   let text = lastUserInput.trim();
@@ -36,8 +51,8 @@ export function parseNooaSlashCommand(lastUserInput) {
     text = reqMatch[1].trim();
   }
   // Normalize markdown slash-command wrapper e.g. [/nooa-context](slashCommand;nooa-context)
-  text = text.replace(/^\[(\/nooa-context)\]\([^)]*\)/i, "$1").trim();
-  const cmdMatch = text.match(/^\/nooa-context(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
+  text = text.replace(/^\[(\/(?:nooa-context|nc))\]\([^)]*\)/i, "$1").trim();
+  const cmdMatch = text.match(/^\/(?:nooa-context|nc)(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
   if (!cmdMatch) return null;
   const rawSub = cmdMatch[1].toLowerCase();
   return {
@@ -110,6 +125,8 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     const archives = store.listArchivesAsc(conversationId);
     const latestCheckpoint = store.getLatestCheckpoint(conversationId);
 
+    const copyFn = typeof options.copyToClipboard === "function" ? options.copyToClipboard : copyTextToClipboard;
+
     if (parsed.command === "compact") {
       let duplicateReads = [];
       if (resolvedPath && telemetry.found && telemetry.turns.length > 0) {
@@ -118,10 +135,14 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         duplicateReads = breakdown?.diagnostics?.duplicateReads || [];
       }
       const compactCmd = buildCompactInstruction(archives, duplicateReads);
+      const copied = copyFn(compactCmd);
+      const copyHint = copied
+        ? `已自动复制到剪贴板，直接 \`Cmd+V\` + 回车即可执行（或点击 [/compact](slashCommand;compact)）：`
+        : `因 \`/compact\` 为宿主内建用户斜杠命令，请复制下方指令发送（或点击 [/compact](slashCommand;compact)）：`;
       const md = [
         `### NOOA Context Compact（0 Token · 活跃上下文 ${formatK(activeTokens)} · 已合并归档 ${archives.length} 条）`,
         ``,
-        `因 \`/compact\` 为宿主内建用户斜杠命令，请直接复制下方指令发送（或点击 [/compact](slashCommand;compact)）：`,
+        copyHint,
         ``,
         "```text",
         compactCmd,
@@ -146,8 +167,9 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         conversationId,
         markdown: packMarkdown
       });
+      const copied = copyFn(packMarkdown);
       const md = [
-        `### NOOA Context 导出完成（0 Token · 已合并 ${archives.length} 条归档）`,
+        `### NOOA Context 导出完成（0 Token · 已合并 ${archives.length} 条归档${copied ? " · 已复制到剪贴板" : ""}）`,
         exportPath ? `- **文件**：[${path.basename(exportPath)}](file://${exportPath})` : `- **状态**：本地生成（未写入文件）`,
         ``,
         `~~~~markdown`,
@@ -219,15 +241,16 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       conversationId,
       markdown: packMarkdown
     });
+    const copied = copyFn(packMarkdown);
     const reason =
       !lsAddress || !csrfToken
         ? "当前 Hook 环境未注入 `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN`"
         : "调用 `ConversationService/CreateConversation` 失败";
     const md = [
-      `### NOOA Context 新开对话已回退为本地交接包（0 Token）`,
+      `### NOOA Context 新开对话已回退为本地交接包（0 Token${copied ? " · 已复制到剪贴板" : ""}）`,
       `- **原因**：${reason}`,
       fallbackPath ? `- **已保存文件**：[${path.basename(fallbackPath)}](file://${fallbackPath})` : "",
-      `- 可直接复制下方交接包到新对话，或在 Sidecar 面板点击「新开对话」：`,
+      `- 可直接${copied ? "在新对话中 `Cmd+V` 粘贴交接包" : "复制下方交接包到新对话"}，或在 [NOOA Context](sidecar://nooa-context/telemetry/) 面板点击「新开对话」：`,
       ``,
       `~~~~markdown`,
       packMarkdown,
