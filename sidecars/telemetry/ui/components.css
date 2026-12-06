@@ -772,6 +772,11 @@
   color: var(--nc-muted);
   font-family: var(--nc-mono);
 }
+#ttl-pill { transition: background-color 0.4s ease, color 0.4s ease; }
+.pill-ttl-mild { background: rgba(132, 204, 22, 0.16); color: #84cc16; }
+.pill-ttl-urgent { background: rgba(249, 115, 22, 0.18); color: #f97316; }
+:root[data-theme="light"] .pill-ttl-mild { background: rgba(101, 163, 13, 0.14); color: #65a30d; }
+:root[data-theme="light"] .pill-ttl-urgent { background: rgba(234, 88, 12, 0.15); color: #ea580c; }
 .pill-cold-win {
   background: rgba(56, 189, 248, 0.16);
   color: var(--nc-cyan);

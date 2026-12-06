@@ -461,16 +461,23 @@ function updateTtlPill() {
   const remain = Math.max(0, ttlSeconds - idleSec);
   const mm = String(Math.floor(remain / 60)).padStart(2, "0");
   const ss = String(remain % 60).padStart(2, "0");
+  const ratio = ttlSeconds > 0 ? idleSec / ttlSeconds : 1;
   const nowCold = idleSec >= ttlSeconds;
-  if (idleSec < Math.floor(ttlSeconds * 0.6)) {
+  if (ratio < 0.35) {
     pill.className = "pill pill-warm";
     pill.textContent = `TTL ${mm}:${ss}`;
-  } else if (!nowCold) {
+  } else if (ratio < 0.6) {
+    pill.className = "pill pill-ttl-mild";
+    pill.textContent = `TTL ${mm}:${ss}`;
+  } else if (ratio < 0.8) {
     pill.className = "pill pill-partial";
+    pill.textContent = `TTL ${mm}:${ss}`;
+  } else if (!nowCold) {
+    pill.className = "pill pill-ttl-urgent";
     pill.textContent = t(`TTL ${mm}:${ss} 预警`, `TTL ${mm}:${ss} Warn`);
   } else {
     const mins = Math.floor(idleSec / 60);
-    pill.className = "pill pill-cold-win";
+    pill.className = "pill pill-cold";
     pill.textContent = t(`TTL 已冷 (${mins}m)`, `TTL Cold (${mins}m)`);
   }
   // Pre-emptive UI flip the moment cache crosses TTL while idle
