@@ -65,6 +65,18 @@ function renderHero() {
   const burnRate = runway.burnRatePerTurn || 0;
 
   const cfgObj = nooa.config || {};
+  const ac = nooa.autoCompact || null;
+  const acCircuitOpen = Boolean(ac?.circuitOpen);
+  const acCircuitReasonText = ac?.circuitReason === "max_count"
+    ? t(`已达自动压缩上限（${ac.totalAutoCount}/${ac.maxCount} 次），为防空转已熔断`, `Auto-compact cap reached (${ac.totalAutoCount}/${ac.maxCount}); circuit open to prevent loops`)
+    : ac?.circuitReason === "low_reduction"
+      ? t("上次自动压缩降幅不足 20%，上下文已难继续压缩，建议新开对话", "Last auto-compact reduced <20%; context saturated, Relay recommended")
+      : t(`自动压缩连续失败（${ac?.consecutiveFailures || 0} 次），已熔断转人工`, `Auto-compact failed repeatedly (${ac?.consecutiveFailures || 0}x); manual check required`);
+  const acStatusPill = ac?.enabled && !acCircuitOpen
+    ? (ac.state === "warm_window"
+      ? `<span class="switch-badge" style="border-color:rgba(245,158,11,0.5);color:var(--nc-amber);" title="${t(`热窗待压 · 热度 ${ac.warmthScore}% · 窗 ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`, `Warm window · warmth ${ac.warmthScore}% · ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`)}">${t("热窗待压", "Warm Auto")}</span>`
+      : `<span class="switch-badge" title="${t(`自动压缩已开 (${ac.totalAutoCount}/${ac.maxCount}) · 状态 ${ac.state} (${ac.reason}) · 热度 ${ac.warmthScore}%`, `Auto-compact on (${ac.totalAutoCount}/${ac.maxCount}) · ${ac.state} (${ac.reason}) · warmth ${ac.warmthScore}%`)}">${t("自动", "Auto")} ${esc(ac.totalAutoCount)}/${esc(ac.maxCount)}</span>`)
+    : "";
   const isPaused = Boolean(cfgObj.paused);
   const staticPrefix = Number(s.staticPrefixTokens) || 0;
   const prefixPb = s.prefixBreakdown || null;
@@ -134,6 +146,7 @@ function renderHero() {
     <div class="section-head" id="hero-card-head" style="margin-bottom:5px;">
       <span class="section-title" style="display:inline-flex;align-items:center;gap:6px;">
         <span>${t("当前上下文", "Context")}</span>
+        ${acStatusPill}
         ${s.sessionMode === "model_switch" ? `<span class="switch-badge" title="${esc(last?.model || "")}">${esc(shortModelName(last?.model))} · ⇄ ${esc(s.manualSwitchCount || 0)}</span>` : ""}
         ${(s.cacheBreakCount || 0) > 0 ? `<button id="jump-break-btn" class="env-preset-btn" style="border-color:rgba(244,63,94,0.45);color:var(--nc-red);" title="${t("点击跳转到最近一次缓存中断", "Jump to latest cache break")}">${t("中断", "Breaks")} ${esc(s.cacheBreakCount)}</button>` : ""}
       </span>
@@ -143,6 +156,18 @@ function renderHero() {
       </span>
     </div>
     <div id="hero-card-body" class="card-body-wrap hero-compact-body">
+      ${acCircuitOpen ? `
+        <div class="ac-circuit-banner" role="alert">
+          <div class="ac-circuit-text">
+            <strong>${t("需人工介入 · 自动压缩已熔断", "Manual Check · Auto-Compact Circuit Open")}</strong>
+            <span>${esc(acCircuitReasonText)}</span>
+          </div>
+          <div class="ac-circuit-actions">
+            <button type="button" id="ac-banner-relay-btn" class="env-preset-btn">${t("新开对话", "Relay")}</button>
+            <button type="button" id="ac-banner-reset-btn" class="env-preset-btn">${t("人工重置", "Reset")}</button>
+          </div>
+        </div>
+      ` : ""}
       <div class="hero-main-grid">
         <div class="hero-primary-col">
           <div class="kpi-row">
@@ -278,6 +303,25 @@ function renderHero() {
   if (openSettingsBtn) {
     openSettingsBtn.addEventListener("click", () => {
       openSettingsModal();
+    });
+  }
+  const acBannerRelayBtn = document.getElementById("ac-banner-relay-btn");
+  if (acBannerRelayBtn) {
+    acBannerRelayBtn.addEventListener("click", () => {
+      document.getElementById("hero-relay-btn")?.click();
+    });
+  }
+  const acBannerResetBtn = document.getElementById("ac-banner-reset-btn");
+  if (acBannerResetBtn) {
+    acBannerResetBtn.addEventListener("click", async () => {
+      acBannerResetBtn.disabled = true;
+      try {
+        await postJson("/api/auto-compact/reset", { conversationId: state.conversationId });
+        await loadSession();
+        await loadConversations();
+      } catch {
+        acBannerResetBtn.disabled = false;
+      }
     });
   }
   syncAllCardStates();

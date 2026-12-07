@@ -3,6 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createAutoCompactRunner } from "./auto-compact-runner.mjs";
 import {
   buildCategoryItemsPage,
   buildRecoveryPackMarkdown,
@@ -33,6 +34,13 @@ const UI_ASSETS = Object.freeze({
   "/ui/global-and-app.js": { file: "ui/global-and-app.js", contentType: "application/javascript; charset=utf-8" }
 });
 const store = new NooaContextStore();
+const autoCompactRunner = createAutoCompactRunner({
+  store,
+  fetchLsInteractiveConversations: () => fetchLsInteractiveConversations(),
+  onStateChanged: () => {
+    conversationsCache.expiresAt = 0;
+  }
+});
 
 function parsePositiveInt(val, fallback) {
   const n = Number.parseInt(String(val ?? ""), 10);
@@ -136,7 +144,7 @@ async function fetchLsInteractiveConversations() {
   return lsConversationsCache.inFlight;
 }
 
-function computeSessionAlert({ telemetry, signalState }) {
+function computeSessionAlert({ telemetry, signalState, autoCompact = null }) {
   if (!telemetry || !telemetry.found) return null;
   const s = telemetry.summary || {};
   const turns = telemetry.turns || [];
@@ -185,6 +193,22 @@ function computeSessionAlert({ telemetry, signalState }) {
     reasons.push(`提醒未响应（${signalState.consecutiveUnacked} 次）`);
     reasonsEn.push(`Unacknowledged signal (${signalState.consecutiveUnacked}x)`);
   }
+  if (autoCompact?.circuitOpen) {
+    const cReasonZh =
+      autoCompact.circuitReason === "max_count"
+        ? "已达自动压缩上限，需人工介入"
+        : autoCompact.circuitReason === "low_reduction"
+          ? "自动压缩收益不足，建议新开对话"
+          : "自动压缩连续失败，已熔断";
+    const cReasonEn =
+      autoCompact.circuitReason === "max_count"
+        ? "Auto-compact limit reached (manual check)"
+        : autoCompact.circuitReason === "low_reduction"
+          ? "Low auto-compact reduction (relay advised)"
+          : "Auto-compact failures (circuit open)";
+    reasons.push(cReasonZh);
+    reasonsEn.push(cReasonEn);
+  }
 
   return reasons.length > 0 ? { level: "warn", reasons, reasonsEn } : null;
 }
@@ -211,7 +235,14 @@ function attachConversationMeta(list) {
           ttlIndex,
           dbPath: store.dbPath
         });
-        alert = computeSessionAlert({ telemetry, signalState });
+        const autoCompact = autoCompactRunner.evaluateSession({
+          conversationId: cid,
+          transcriptPath: item.transcriptPath,
+          cfg,
+          telemetry,
+          lsItem: item
+        });
+        alert = computeSessionAlert({ telemetry, signalState, autoCompact });
         totalMissTokens = telemetry.summary?.totalMissTokens || 0;
       }
     } catch {}
@@ -316,6 +347,10 @@ function serializePublicConfig(cfg) {
     cooldownTurns: cfg.cooldownTurns,
     maxRetries: cfg.maxRetries,
     paused: Boolean(cfg.paused),
+    autoCompactEnabled: Boolean(cfg.autoCompactEnabled),
+    autoCompactMinTurns: cfg.autoCompactMinTurns,
+    autoCompactMaxIdleSec: cfg.autoCompactMaxIdleSec,
+    autoCompactMaxCount: cfg.autoCompactMaxCount,
     lang: cfg.lang || null
   };
 }
@@ -336,7 +371,13 @@ function handleSession(query = {}, hostConversationId = null) {
   } catch {}
 
   const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
-  const alert = computeSessionAlert({ telemetry, signalState });
+  const autoCompact = autoCompactRunner.evaluateSession({
+    conversationId,
+    transcriptPath,
+    cfg,
+    telemetry
+  });
+  const alert = computeSessionAlert({ telemetry, signalState, autoCompact });
 
   return {
     conversationId,
@@ -348,6 +389,7 @@ function handleSession(query = {}, hostConversationId = null) {
       signalState,
       config: serializePublicConfig(cfg),
       presets: Object.values(CONFIG_PRESETS),
+      autoCompact,
       archives,
       latestCheckpoint
     }
@@ -580,6 +622,9 @@ if (isSidecarEnv) {
   app.api("/api/config", (data) => handlePostConfig(data, app.config?.conversationId), "POST");
   app.api("/api/recovery-pack", (data) => handleRecoveryPack(data, app.config?.conversationId), "GET");
   app.api("/api/relay", (data) => handleRelay(data, app.config?.conversationId), "POST");
+  app.api("/api/auto-compact/reset", (data) => autoCompactRunner.handleReset(data, app.config?.conversationId), "POST");
+  app.api("/api/auto-compact/trigger", (data) => autoCompactRunner.handleTrigger(data, app.config?.conversationId), "POST");
+  autoCompactRunner.start(app);
   await app.run();
 } else {
   const MAX_JSON_BODY_BYTES = 1_048_576;
@@ -716,6 +761,30 @@ if (isSidecarEnv) {
       }
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/auto-compact/reset") {
+      if (!checkStandaloneWriteGuard(req, res, port)) return;
+      try {
+        const body = await readJsonBody(req);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(autoCompactRunner.handleReset(body)));
+      } catch {
+        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      }
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/auto-compact/trigger") {
+      if (!checkStandaloneWriteGuard(req, res, port)) return;
+      try {
+        const body = await readJsonBody(req);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(await autoCompactRunner.handleTrigger(body)));
+      } catch {
+        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      }
+      return;
+    }
 
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not Found");
@@ -727,6 +796,7 @@ if (isSidecarEnv) {
 }
 
 function cleanupSidecar() {
+  autoCompactRunner.stop();
   store.close();
 }
 process.on("exit", cleanupSidecar);

@@ -51,6 +51,7 @@ async function saveNooaConfigPatch(patch, closeAfter = false) {
     }
     state.pendingTtlMode = null;
     state.pendingTtlSec = null;
+    state.pendingAutoCompactEnabled = null;
     if (payload.clearSessionOverride) {
       state.cfgScope = "global";
     }
@@ -82,6 +83,7 @@ async function openSettingsModal() {
   state.settingsOpen = true;
   state.pendingTtlMode = null;
   state.pendingTtlSec = null;
+  state.pendingAutoCompactEnabled = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (!state.session?.nooa?.config && !state.globalConfig) {
     try {
@@ -97,6 +99,7 @@ function closeSettingsModal() {
   state.settingsOpen = false;
   state.pendingTtlMode = null;
   state.pendingTtlSec = null;
+  state.pendingAutoCompactEnabled = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (backdrop) backdrop.classList.add("hidden");
 }
@@ -125,6 +128,20 @@ function renderSettingsModal() {
   const curColdTok = cfgObj.minColdReclaimTokens ?? thresholds.minColdReclaimTokens ?? 30000;
   const curCooldown = cfgObj.cooldownTurns ?? thresholds.cooldownTurns ?? 8;
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
+  const curAutoCompactEnabled = state.pendingAutoCompactEnabled ?? Boolean(cfgObj.autoCompactEnabled);
+  const curAutoMinTurns = Math.max(1, Number(cfgObj.autoCompactMinTurns ?? 6) || 6);
+  const curAutoMaxIdleMin = Math.max(1, Math.round((Number(cfgObj.autoCompactMaxIdleSec ?? 1800) || 1800) / 60));
+  const curAutoMaxCount = Math.max(1, Number(cfgObj.autoCompactMaxCount ?? 3) || 3);
+  const acInfo = state.session?.nooa?.autoCompact || null;
+  const acWindowHint = acInfo
+    ? t(
+        `当前冷热窗：${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)}（超 ${fmtTtlShort(acInfo.coldCutoffSec)} 判冷不激活 · 复用起效门槛 ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限"}）`,
+        `Warm window: ${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)} (cold > ${fmtTtlShort(acInfo.coldCutoffSec)}, never woken · floor ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "none"})`
+      )
+    : t(
+        `热窗自动发送 /compact：超时即判冷绝不激活，达上限自动熔断转人工`,
+        `Auto-sends /compact inside warm window only; cold sessions are never woken; trips circuit breaker at cap`
+      );
   const curTtlMode = state.pendingTtlMode ?? cfgObj.ttlMode ?? thresholds.ttlMode ?? "auto";
   const curTtl = state.pendingTtlSec ?? cfgObj.ttlSeconds ?? 300;
   const ttlMeta = state.session?.summary?.ttl || thresholds.ttlMeta || null;
@@ -263,6 +280,34 @@ function renderSettingsModal() {
       </div>
     </div>
 
+    <div class="settings-group">
+      <div class="settings-group-title">
+        <span>${t("热窗自动压缩（防冷 / 防空转）", "Warm-Window Auto Compact")}</span>
+      </div>
+      <div class="settings-row">
+        <div class="settings-row-label">
+          <span>${t("开启自动 /compact", "Enable Auto /compact")}</span>
+          <span class="settings-row-hint">${t("仅在热窗内经 IDE 原生发送；冷任务与无新人工输入的会话绝不触发", "Sends /compact natively in warm window only; skips cold & idle-loop sessions")}</span>
+        </div>
+        <button type="button" id="cfg-auto-compact-btn" class="env-preset-btn" style="${curAutoCompactEnabled ? "border-color:var(--nc-green);color:var(--nc-green);" : ""}">${curAutoCompactEnabled ? t("已开启 · 关闭", "Enabled · Turn Off") : t("已关闭 · 开启", "Off · Enable")}</button>
+      </div>
+      <div class="fine-grid">
+        <div class="fine-field">
+          <label for="cfg-ac-min-turns">${t("最小轮数 (距上次压缩)", "Min Turns (since compact)")}</label>
+          <input id="cfg-ac-min-turns" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" />
+        </div>
+        <div class="fine-field">
+          <label for="cfg-ac-max-idle-min">${t("最大闲置时间 (分钟)", "Max Idle Time (min)")}</label>
+          <input id="cfg-ac-max-idle-min" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" />
+        </div>
+        <div class="fine-field">
+          <label for="cfg-ac-max-count">${t("单会话上限次数 (熔断)", "Max Auto Count (breaker)")}</label>
+          <input id="cfg-ac-max-count" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" />
+        </div>
+      </div>
+      <span class="settings-row-hint">${esc(acWindowHint)}</span>
+    </div>
+
     <div class="settings-actions">
       <button type="button" id="fine-save-btn" class="btn-primary">${t("保存设置", "Save Settings")}</button>
       <button type="button" id="fine-reset-btn">${activeCfgScope === "session" ? t("恢复继承全局", "Inherit Global") : t("恢复默认 (平衡)", "Reset (Balanced)")}</button>
@@ -315,6 +360,13 @@ function renderSettingsModal() {
       renderSettingsModal();
     });
   });
+  const autoCompactBtn = document.getElementById("cfg-auto-compact-btn");
+  if (autoCompactBtn) {
+    autoCompactBtn.addEventListener("click", () => {
+      state.pendingAutoCompactEnabled = !curAutoCompactEnabled;
+      renderSettingsModal();
+    });
+  }
   const fineSaveBtn = document.getElementById("fine-save-btn");
   if (fineSaveBtn) {
     fineSaveBtn.addEventListener("click", () => {
@@ -324,6 +376,9 @@ function renderSettingsModal() {
       };
       const cd = Number(document.getElementById("cfg-cooldown")?.value);
       const wm = Number(document.getElementById("cfg-hit-watermark")?.value);
+      const acMinTurns = Number(document.getElementById("cfg-ac-min-turns")?.value);
+      const acMaxIdleMin = Number(document.getElementById("cfg-ac-max-idle-min")?.value);
+      const acMaxCount = Number(document.getElementById("cfg-ac-max-count")?.value);
       const patch = {
         modelWindowTokens: readK("cfg-max-window-k", 32),
         minActiveTokens: readK("cfg-min-active-k", 0),
@@ -334,6 +389,10 @@ function renderSettingsModal() {
         minColdReclaimTokens: readK("cfg-cold-k", 0),
         cacheHitWatermarkPct: Number.isFinite(wm) ? Math.max(1, Math.min(100, Math.round(wm))) : undefined,
         cooldownTurns: Number.isFinite(cd) ? Math.max(2, Math.min(30, Math.round(cd))) : undefined,
+        autoCompactEnabled: curAutoCompactEnabled,
+        autoCompactMinTurns: Number.isFinite(acMinTurns) ? Math.max(1, Math.min(100, Math.round(acMinTurns))) : undefined,
+        autoCompactMaxIdleSec: Number.isFinite(acMaxIdleMin) ? Math.max(60, Math.min(86400, Math.round(acMaxIdleMin * 60))) : undefined,
+        autoCompactMaxCount: Number.isFinite(acMaxCount) ? Math.max(1, Math.min(20, Math.round(acMaxCount))) : undefined,
         ttlMode: curTtlMode,
         ...(curTtlMode === "manual" ? { ttlSeconds: curTtl } : {})
       };

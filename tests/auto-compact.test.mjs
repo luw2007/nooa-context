@@ -1,0 +1,327 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { evaluatePreInvocation } from "../hooks/pre-invocation.mjs";
+import {
+  buildAutoCompactMessage,
+  evaluateAutoCompactCandidate,
+  getAutoCompactStatePath,
+  getSessionAutoCompactState,
+  inspectTranscriptForAutoCompact,
+  isCompactCommandText,
+  loadAutoCompactState,
+  markAutoCompactAttempt,
+  markAutoCompactOutcome,
+  persistCircuitEvaluation,
+  resetAutoCompactSessionState
+} from "../lib/auto-compact.mjs";
+import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
+
+function makeTempDir(prefix = "nooa-ac-test-") {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function makeTranscriptLines({
+  turns = 8,
+  activeTokens = 280000,
+  cacheReadTokens = 260000,
+  lastCreatedAtIso = new Date().toISOString(),
+  trailingCheckpoint = false,
+  trailingCompactUserInput = false
+} = {}) {
+  const lines = [];
+  const baseMs = Date.parse(lastCreatedAtIso) - turns * 60_000;
+  let stepIdx = 1;
+  for (let i = 0; i < turns; i++) {
+    lines.push(
+      JSON.stringify({
+        type: "USER_INPUT",
+        step_index: stepIdx++,
+        created_at: new Date(baseMs + i * 60_000).toISOString(),
+        content: `<USER_REQUEST>step ${i + 1}</USER_REQUEST>`
+      })
+    );
+    const isFirst = i === 0;
+    const cacheRead = isFirst ? 0 : cacheReadTokens;
+    const inp = isFirst ? activeTokens : Math.max(1000, activeTokens - cacheRead);
+    lines.push(
+      JSON.stringify({
+        type: "PLANNER_RESPONSE",
+        step_index: stepIdx++,
+        created_at: new Date(baseMs + i * 60_000 + 10_000).toISOString(),
+        model: "gemini-4-neon-medium",
+        input_tokens: inp,
+        cache_read_tokens: cacheRead,
+        output_tokens: 400
+      })
+    );
+  }
+  if (trailingCompactUserInput) {
+    lines.push(
+      JSON.stringify({
+        type: "USER_INPUT",
+        step_index: stepIdx++,
+        created_at: lastCreatedAtIso,
+        content: "<USER_REQUEST>[/compact](slashCommand;compact) preserve goal</USER_REQUEST>"
+      })
+    );
+  }
+  if (trailingCheckpoint) {
+    lines.push(
+      JSON.stringify({
+        type: "CHECKPOINT",
+        step_index: stepIdx++,
+        created_at: lastCreatedAtIso
+      })
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+describe("auto-compact thermal & loop-guard engine", () => {
+  it("persists and loads auto-compact config fields with safe clamping", () => {
+    const dir = makeTempDir();
+    const dbPath = path.join(dir, "nooa-context.db");
+    const cfg0 = loadNooaConfig({ dbPath });
+    assert.equal(cfg0.autoCompactEnabled, false);
+    assert.equal(cfg0.autoCompactMinTurns, 6);
+    assert.equal(cfg0.autoCompactMaxIdleSec, 1800);
+    assert.equal(cfg0.autoCompactMaxCount, 3);
+
+    const saved = saveNooaConfig(
+      {
+        autoCompactEnabled: true,
+        autoCompactMinTurns: 10,
+        autoCompactMaxIdleSec: 1200,
+        autoCompactMaxCount: 4
+      },
+      { dbPath }
+    );
+    assert.equal(saved.autoCompactEnabled, true);
+    assert.equal(saved.autoCompactMinTurns, 10);
+    assert.equal(saved.autoCompactMaxIdleSec, 1200);
+    assert.equal(saved.autoCompactMaxCount, 4);
+
+    // Session override
+    const sessSaved = saveNooaConfig(
+      { scope: "session", conversationId: "conv-1", autoCompactEnabled: false, autoCompactMinTurns: 12 },
+      { dbPath }
+    );
+    assert.equal(sessSaved.autoCompactEnabled, false);
+    assert.equal(sessSaved.autoCompactMinTurns, 12);
+    assert.equal(loadNooaConfig({ dbPath }).autoCompactEnabled, true);
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("blocks cold task activation and triggers only inside the warm thermal window", () => {
+    const dir = makeTempDir();
+    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    const cfg = {
+      autoCompactEnabled: true,
+      minActiveTokens: 250000,
+      autoCompactMinTurns: 6,
+      autoCompactMaxIdleSec: 1800,
+      autoCompactMaxCount: 3,
+      paused: false
+    };
+
+    // 1. Inside warm window: TTL=1800s -> coldCutoff=1620s, triggerIdle=1053s; idle=1200s (20m)
+    const warmPath = path.join(dir, "warm.jsonl");
+    fs.writeFileSync(
+      warmPath,
+      makeTranscriptLines({
+        turns: 8,
+        activeTokens: 280000,
+        cacheReadTokens: 260000,
+        lastCreatedAtIso: new Date(nowMs - 1200_000 - 10_000).toISOString()
+      })
+    );
+    const warmInfo = inspectTranscriptForAutoCompact(warmPath, { ttlMs: 1800_000 });
+    const warmEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-warm",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: warmInfo,
+      config: cfg,
+      effectiveTtlSec: 1800,
+      nowMs
+    });
+    assert.equal(warmEval.state, "warm_window");
+    assert.equal(warmEval.eligible, true);
+    assert.equal(warmEval.reason, "ready_warm_window");
+    assert.ok(warmEval.warmthScore > 0 && warmEval.warmthScore < 100);
+
+    // 2. Cold cutoff guard: idle=1700s > coldCutoffSec=1620s (even though < 1800s) -> NEVER activate
+    const nearColdEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-near-cold",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: warmInfo,
+      config: cfg,
+      effectiveTtlSec: 1800,
+      nowMs: nowMs + 500_000
+    });
+    assert.equal(nearColdEval.state, "cold");
+    assert.equal(nearColdEval.eligible, false);
+    assert.equal(nearColdEval.reason, "ttl_cold_cutoff");
+    assert.equal(nearColdEval.warmthScore, 0);
+
+    // 3. Exceeds maxIdleSec guard: TTL=3600s, maxIdle=1800s, idle=2000s -> cold (exceeds_max_idle)
+    const overMaxEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-over-max",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: warmInfo,
+      config: cfg,
+      effectiveTtlSec: 3600,
+      nowMs: nowMs + 800_000
+    });
+    assert.equal(overMaxEval.state, "cold");
+    assert.equal(overMaxEval.eligible, false);
+    assert.equal(overMaxEval.reason, "exceeds_max_idle");
+
+    // 4. Active grace guard: idle=300s < triggerIdle=1053s -> active
+    const graceEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-grace",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: warmInfo,
+      config: cfg,
+      effectiveTtlSec: 1800,
+      nowMs: nowMs - 900_000
+    });
+    assert.equal(graceEval.state, "active");
+    assert.equal(graceEval.eligible, false);
+    assert.equal(graceEval.reason, "within_active_grace");
+
+    // 5. Below minTurns guard
+    const shortPath = path.join(dir, "short.jsonl");
+    fs.writeFileSync(
+      shortPath,
+      makeTranscriptLines({
+        turns: 4,
+        activeTokens: 280000,
+        cacheReadTokens: 260000,
+        lastCreatedAtIso: new Date(nowMs - 1200_000 - 10_000).toISOString()
+      })
+    );
+    const shortEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-short",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: inspectTranscriptForAutoCompact(shortPath, { ttlMs: 1800_000 }),
+      config: cfg,
+      effectiveTtlSec: 1800,
+      nowMs
+    });
+    assert.equal(shortEval.state, "active");
+    assert.equal(shortEval.reason, "below_min_turns");
+
+    // 6. Cache not warm (cacheReadTokens === 0) -> cold
+    const uncachedEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-uncached",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: {
+        ...warmInfo,
+        lastTurn: { ...warmInfo.lastTurn, cacheReadTokens: 0, isCacheBreak: false }
+      },
+      config: cfg,
+      effectiveTtlSec: 1800,
+      nowMs
+    });
+    assert.equal(uncachedEval.state, "cold");
+    assert.equal(uncachedEval.reason, "cache_not_warm");
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("prevents infinite loops via human-input fingerprint, max count, failures, and low reduction", () => {
+    const dir = makeTempDir();
+    const dbPath = path.join(dir, "nooa-context.db");
+    const statePath = getAutoCompactStatePath(dbPath);
+    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    const cfg = {
+      autoCompactEnabled: true,
+      minActiveTokens: 250000,
+      autoCompactMinTurns: 6,
+      autoCompactMaxIdleSec: 1800,
+      autoCompactMaxCount: 2,
+      paused: false
+    };
+
+    const tPath = path.join(dir, "loop.jsonl");
+    fs.writeFileSync(
+      tPath,
+      makeTranscriptLines({
+        turns: 8,
+        activeTokens: 300000,
+        cacheReadTokens: 280000,
+        lastCreatedAtIso: new Date(nowMs - 1200_000 - 10_000).toISOString()
+      })
+    );
+    const info = inspectTranscriptForAutoCompact(tPath, { ttlMs: 1800_000 });
+
+    // Record attempt + success #1
+    markAutoCompactAttempt(statePath, "conv-loop", {
+      lastHumanStepIndex: info.lastHumanStepIndex,
+      lastCompactStepIndex: info.lastTurn.stepIndex,
+      activeTokensBefore: 300000
+    });
+    markAutoCompactOutcome(statePath, "conv-loop", { ok: true, maxCount: 2 });
+
+    // Without new human input, must stay waiting_human (anti-loop!)
+    const s1 = getSessionAutoCompactState(loadAutoCompactState(statePath), "conv-loop");
+    const evalNoHuman = evaluateAutoCompactCandidate({
+      conversationId: "conv-loop",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: info,
+      config: cfg,
+      effectiveTtlSec: 1800,
+      sessionState: s1,
+      nowMs
+    });
+    assert.equal(evalNoHuman.state, "waiting_human");
+    assert.equal(evalNoHuman.eligible, false);
+    assert.equal(evalNoHuman.reason, "no_new_human_input");
+
+    // Low reduction (<20%): after compact still 270k vs 300k before -> opens circuit!
+    const lowRedEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-loop",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: {
+        ...info,
+        lastHumanStepIndex: info.lastHumanStepIndex + 2,
+        lastTurn: { ...info.lastTurn, stepIndex: info.lastTurn.stepIndex + 4, activeTokens: 270000 }
+      },
+      config: cfg,
+      effectiveTtlSec: 1800,
+      sessionState: s1,
+      nowMs
+    });
+    assert.equal(lowRedEval.state, "circuit_open");
+    assert.equal(lowRedEval.shouldOpenCircuit, "low_reduction");
+    persistCircuitEvaluation(statePath, "conv-loop", lowRedEval);
+
+    // PreInvocation hook emits auto_compact_circuit once and does not spam
+    const hookOut1 = evaluatePreInvocation({ conversationId: "conv-loop", transcriptPath: tPath }, { dbPath });
+    assert.ok(hookOut1.injectSteps?.[0]?.systemMessage?.systemMessage?.includes('kind="auto_compact_circuit"'));
+    const hookOut2 = evaluatePreInvocation({ conversationId: "conv-loop", transcriptPath: tPath }, { dbPath });
+    assert.deepEqual(hookOut2, {});
+
+    // Manual reset clears circuit
+    const resetState = resetAutoCompactSessionState(statePath, "conv-loop");
+    assert.equal(resetState.circuitOpen, false);
+    assert.equal(resetState.totalAutoCount, 0);
+
+    // Consecutive failures (2x) trip circuit
+    markAutoCompactOutcome(statePath, "conv-fail", { ok: false, error: "timeout", maxCount: 3 });
+    const after1 = markAutoCompactOutcome(statePath, "conv-fail", { ok: false, error: "timeout", maxCount: 3 });
+    assert.equal(after1.circuitOpen, true);
+    assert.equal(after1.circuitReason, "consecutive_failures");
+
+    // Compact command recognition & message builder
+    assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>normal message</USER_REQUEST>"), false);
+    assert.ok(buildAutoCompactMessage([{ tag: "m1" }], "zh").startsWith("[/compact](slashCommand;compact)"));
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
