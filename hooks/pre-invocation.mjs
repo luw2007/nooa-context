@@ -104,14 +104,15 @@ function buildCompactInstruction(archives, duplicateReads, lang = "en") {
   const isZh = lang === "zh";
   const archTagsStr = archives.map((a) => a.tag).slice(0, 4).join(", ") || (isZh ? "无" : "none");
   const dupNames = (duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
+  const cmdPrefix = "[/compact](slashCommand;compact)";
   if (isZh) {
     return dupNames
-      ? `/compact 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-      : `/compact 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
+      ? `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
+      : `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
   }
   return dupNames
-    ? `/compact Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
-    : `/compact Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
+    ? `${cmdPrefix} Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
+    : `${cmdPrefix} Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
 }
 
 function detectSlashLang({ optionsLang, cfgLang, rawInput, lastUserInputStep }) {

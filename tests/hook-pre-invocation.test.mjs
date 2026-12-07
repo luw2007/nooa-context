@@ -491,7 +491,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(compactRun.status, 0);
     const compactOut = JSON.parse(compactRun.stdout.trim());
     assert.equal(compactOut.terminationBehavior, "terminate");
-    assert.match(compactOut.injectSteps[0].errorMessage.userMessage, /\/compact .*phase-1/);
+    assert.match(compactOut.injectSteps[0].errorMessage.userMessage, /\[\/compact\]\(slashCommand;compact\) .*phase-1/);
 
     // 2a) /nc export in pure English (lang="en")
     const exportDir = path.join(tmpDir, "export-art");
@@ -569,11 +569,20 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     }
 
     // 4) Still intercepts when cumulative invocationNum > 1 (multi-turn conversations)
+    const compactCopied = [];
     const multiTurn = await handleSlashCommand(
       { conversationId: cid, transcriptPath: tmpTranscript, invocationNum: 15, lastUserInput: "/nc compact" },
-      { dbPath: tmpDb, copyToClipboard: () => false }
+      {
+        dbPath: tmpDb,
+        copyToClipboard: (txt) => {
+          compactCopied.push(txt);
+          return true;
+        }
+      }
     );
     assert.equal(multiTurn.terminationBehavior, "terminate");
-    assert.match(multiTurn.injectSteps[0].errorMessage.userMessage, /\/compact /);
+    assert.equal(compactCopied.length, 1);
+    assert.match(compactCopied[0], /^\[\/compact\]\(slashCommand;compact\) /);
+    assert.match(multiTurn.injectSteps[0].errorMessage.userMessage, /\[\/compact\]\(slashCommand;compact\) /);
   });
 });

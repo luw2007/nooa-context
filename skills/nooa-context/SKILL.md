@@ -18,7 +18,7 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 
 2. **`/nooa-context compact`** — **Prepare a context-safe `/compact` command** (mirrors the Sidecar UI `/compact` button):
    - Call `nooa_status` (for current archive tags) and `nooa_checkpoint` with `relay: false` so current progress and invariants are safely persisted before compaction.
-   - Because `/compact` is a built-in user-only slash command that the agent cannot invoke directly, output a single ready-to-paste `/compact ...` command block anchored on the saved checkpoint and NOOA archive tags (e.g., `/compact Preserve goal, verified invariants, and next action from NOOA checkpoint #<id> and archives [<tags>]; fold redundant reads and raw tool logs.`), in the user's language, so the user can run it immediately.
+   - Because `/compact` is a built-in user-only slash command that the agent cannot invoke directly, output a single ready-to-paste `[/compact](slashCommand;compact) ...` command block anchored on the saved checkpoint and NOOA archive tags (e.g., `[/compact](slashCommand;compact) Preserve goal, verified invariants, and next action from NOOA checkpoint #<id> and archives [<tags>]; fold redundant reads and raw tool logs.`), in the user's language, so the user can run it immediately.
 
 3. **`/nooa-context export`** — **Export a handoff pack** (mirrors the Sidecar UI `Export` button):
    - Call `nooa_checkpoint` with `relay: false`, `conversation_id`, and `artifact_dir` (so `<artifact_dir>/scratch/nooa-context-checkpoint.md` is written and all SQLite LSM archives are auto-merged).
