@@ -455,6 +455,13 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.equal(cfgGlobalCheck.scope, "global");
       assert.equal(cfgGlobalCheck.deltaVarTokens, 40000);
 
+      const cfgExplicitGlobal = await (
+        await fetch(`http://127.0.0.1:${port}/api/config?scope=global&conversationId=${encodeURIComponent(sessCid)}`)
+      ).json();
+      assert.equal(cfgExplicitGlobal.scope, "global");
+      assert.equal(cfgExplicitGlobal.hasSessionOverride, false);
+      assert.equal(cfgExplicitGlobal.deltaVarTokens, 40000);
+
       const cfgSessClear = await (
         await fetch(`http://127.0.0.1:${port}/api/config`, {
           method: "POST",
@@ -481,9 +488,18 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
 
       const globalRes = await (await fetch(`http://127.0.0.1:${port}/api/global`)).json();
       assert.ok(globalRes.execution && globalRes.roi);
+      assert.equal(globalRes.range?.key, "7d");
+      assert.equal(globalRes.range?.maxDays, 7);
       assert.ok(Array.isArray(globalRes.sessions));
       assert.ok(Array.isArray(globalRes.archives));
       assert.ok(Array.isArray(globalRes.checkpoints));
+
+      const global24h = await (await fetch(`http://127.0.0.1:${port}/api/global?range=24h`)).json();
+      assert.equal(global24h.range?.key, "24h");
+      const globalToday = await (await fetch(`http://127.0.0.1:${port}/api/global?range=today`)).json();
+      assert.equal(globalToday.range?.key, "today");
+      const globalClamped = await (await fetch(`http://127.0.0.1:${port}/api/global?range=30d`)).json();
+      assert.equal(globalClamped.range?.key, "7d");
 
       const itemsRes = await (
         await fetch(`http://127.0.0.1:${port}/api/items?${cq}turn=1&category=all&page=1&pageSize=5`)

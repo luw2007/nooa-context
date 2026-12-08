@@ -24,6 +24,7 @@ const state = {
   deltaPage: 1,
   globalData: null,
   globalTab: "sessions",
+  globalRange: "7d",
   themePref: "auto",
   effectiveTheme: "dark",
   palette: "default",
@@ -257,6 +258,11 @@ function applyStaticI18n() {
     setText("tab-nooa-btn", "记忆", "Memory");
   }
 
+  setText("global-range-label", "范围", "Range");
+  setText("global-range-24h", "最近24h", "Last 24h");
+  setText("global-range-today", "今天", "Today");
+  setText("global-range-7d", "7天", "7 Days");
+  setText("global-range-hint", "最多 7 天", "Max 7d");
   setText("global-chart-title", "跨会话峰值与命中", "Cross-Session Peak & Hit");
   const globalLegend = document.getElementById("global-chart-legend");
   if (globalLegend) {

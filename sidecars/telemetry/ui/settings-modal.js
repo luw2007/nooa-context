@@ -1,127 +1,292 @@
+let _settingsSaveSeq = 0;
+let _settingsStatusTimer = null;
+const _settingsInputTimers = new Map();
+
 function getStrategyPresetMap() {
   return {
     tight: {
       label: t("省流精控", "Tight"),
       sub: "120K · 180K",
-      desc: t(
-        "适配 200K 或严控成本：120K 起效 · 180K 提醒 · 30K 归档 · 8K/轮增速 · 5轮冷却",
-        "For 200K or tight budgets: 120K floor · 180K notice · 30K archive · 8K/turn velocity · 5t cooldown"
-      )
+      tip: t("起效 120K · 提醒 180K · 步长 30K · 冷却 5轮", "Floor 120K · Notice 180K · Step 30K · 5t cooldown"),
+      values: {
+        minActiveTokens: 120000,
+        envelopeTokens: 180000,
+        deltaVarTokens: 30000,
+        toolVelocityTokens: 8000,
+        dupReclaimTokens: 4000,
+        cooldownTurns: 5,
+        minColdReclaimTokens: 18000,
+        ttlMode: "auto",
+        ttlSeconds: 300
+      }
     },
     balanced: {
       label: t("平衡推荐", "Balanced"),
       sub: "250K · 350K",
-      desc: t(
-        "适配 500K 主力研发：250K 起效 · 350K 提醒 · 50K 归档 · 12K/轮增速 · 8轮冷却",
-        "For 500K daily dev: 250K floor · 350K notice · 50K archive · 12K/turn velocity · 8t cooldown"
-      )
+      tip: t("起效 250K · 提醒 350K · 步长 50K · 冷却 8轮", "Floor 250K · Notice 350K · Step 50K · 8t cooldown"),
+      values: {
+        minActiveTokens: 250000,
+        envelopeTokens: 350000,
+        deltaVarTokens: 50000,
+        toolVelocityTokens: 12000,
+        dupReclaimTokens: 8000,
+        cooldownTurns: 8,
+        minColdReclaimTokens: 30000,
+        ttlMode: "auto",
+        ttlSeconds: 300
+      }
     },
     relaxed: {
       label: t("长程免扰", "Relaxed"),
       sub: "300K · 460K",
-      desc: t(
-        "适配 500K–1M 低打扰长跑：300K 起效 · 460K 提醒 · 80K 归档 · 20K/轮增速 · 12轮冷却",
-        "For 500K–1M long runs: 300K floor · 460K notice · 80K archive · 20K/turn velocity · 12t cooldown"
-      )
+      tip: t("起效 300K · 提醒 460K · 步长 80K · 冷却 12轮", "Floor 300K · Notice 460K · Step 80K · 12t cooldown"),
+      values: {
+        minActiveTokens: 300000,
+        envelopeTokens: 460000,
+        deltaVarTokens: 80000,
+        toolVelocityTokens: 20000,
+        dupReclaimTokens: 15000,
+        cooldownTurns: 12,
+        minColdReclaimTokens: 50000,
+        ttlMode: "auto",
+        ttlSeconds: 300
+      }
     }
   };
 }
 
+function resolveDefaultCfgScope() {
+  const hasSessionOverride = Boolean(state.session?.nooa?.config?.hasSessionOverride);
+  if (!state.conversationId) return "global";
+  return state.cfgScope || (hasSessionOverride ? "session" : "global");
+}
+
+function setSettingsMetaFeedback(text, color = null, autoClearMs = 0) {
+  const metaEl = document.getElementById("settings-modal-meta");
+  if (!metaEl) return;
+  if (_settingsStatusTimer) {
+    clearTimeout(_settingsStatusTimer);
+    _settingsStatusTimer = null;
+  }
+  metaEl.textContent = text;
+  metaEl.style.color = color || "";
+  if (autoClearMs > 0) {
+    _settingsStatusTimer = setTimeout(() => {
+      _settingsStatusTimer = null;
+      if (state.settingsOpen) updateSettingsMetaDefault();
+    }, autoClearMs);
+  }
+}
+
+function updateSettingsMetaDefault() {
+  const metaEl = document.getElementById("settings-modal-meta");
+  if (!metaEl) return;
+  const hasConv = Boolean(state.conversationId);
+  const hasSessionOverride = Boolean(state.session?.nooa?.config?.hasSessionOverride);
+  metaEl.style.color = "";
+  metaEl.textContent = hasConv
+    ? t(
+        `会话 ${state.conversationId.slice(0, 8)} · ${hasSessionOverride ? "独立覆盖" : "继承全局"}`,
+        `Session ${state.conversationId.slice(0, 8)} · ${hasSessionOverride ? "Override" : "Global"}`
+      )
+    : t("全局默认", "Global Default");
+}
+
+function applyOptimisticPatch(target, patch) {
+  const next = { ...(target || {}) };
+  const presets = getStrategyPresetMap();
+  if (patch.reset) {
+    Object.assign(next, presets.balanced.values, {
+      preset: "balanced",
+      modelWindowTokens: 500000,
+      cacheHitWatermarkPct: 90,
+      autoArchiveOnRelay: false,
+      autoCompactEnabled: false,
+      autoCompactMinTurns: 6,
+      autoCompactMaxIdleSec: 1800,
+      autoCompactMaxCount: 3
+    });
+  }
+  if (patch.preset && presets[patch.preset]) {
+    Object.assign(next, presets[patch.preset].values, { preset: patch.preset });
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || k === "scope" || k === "conversationId" || k === "clearSessionOverride" || k === "reset") continue;
+    next[k] = v;
+  }
+  return next;
+}
+
+function isEditingSettingsInput() {
+  const bodyEl = document.getElementById("settings-modal-body");
+  const active = document.activeElement;
+  return Boolean(bodyEl && active && bodyEl.contains(active) && active.tagName === "INPUT");
+}
+
 async function saveNooaConfigPatch(patch, closeAfter = false) {
-  const statusEl = document.getElementById("env-cfg-status");
-  const cfgObj = state.session?.nooa?.config || state.globalConfig || {};
-  const hasSessionOverride = Boolean(cfgObj.hasSessionOverride);
-  const defaultScope = state.conversationId
-    ? (state.cfgScope || (hasSessionOverride ? "session" : "global"))
-    : "global";
-  try {
-    if (statusEl) {
-      statusEl.style.display = "block";
-      statusEl.style.color = "var(--nc-muted)";
-      statusEl.textContent = t("保存中...", "Saving...");
+  const scope = patch.scope || resolveDefaultCfgScope();
+  const payload = {
+    ...patch,
+    scope,
+    conversationId: state.conversationId || undefined
+  };
+
+  // Snapshot for graceful rollback
+  const prevGlobal = state.globalConfig ? { ...state.globalConfig } : null;
+  const prevSessionCfg = state.session?.nooa?.config ? { ...state.session.nooa.config } : null;
+  const prevScope = state.cfgScope;
+  const seq = ++_settingsSaveSeq;
+
+  // Optimistic UI update (0ms perceived latency)
+  state.settingsSaveError = null;
+  if (scope === "global") {
+    state.globalConfig = applyOptimisticPatch(state.globalConfig || prevSessionCfg || {}, payload);
+    if (state.session?.nooa?.config) {
+      if (!state.session.nooa.config.hasSessionOverride) {
+        state.session.nooa.config = applyOptimisticPatch(state.session.nooa.config, payload);
+      } else if (payload.autoArchiveOnRelay !== undefined) {
+        state.session.nooa.config = {
+          ...state.session.nooa.config,
+          autoArchiveOnRelay: Boolean(payload.autoArchiveOnRelay)
+        };
+      }
     }
-    const payload = {
-      ...patch,
-      scope: patch.scope || defaultScope,
-      conversationId: state.conversationId || undefined
-    };
-    const res = await postJson("/api/config", payload);
-    if (res?.config) {
-      state.globalConfig = res.config;
-    }
-    state.pendingTtlMode = null;
-    state.pendingTtlSec = null;
-    state.pendingAutoArchiveOnRelay = null;
-    state.pendingAutoCompactEnabled = null;
+  } else if (state.session?.nooa?.config) {
     if (payload.clearSessionOverride) {
+      state.session.nooa.config = {
+        ...(state.globalConfig || prevSessionCfg || {}),
+        hasSessionOverride: false,
+        scope: "global"
+      };
       state.cfgScope = "global";
+    } else {
+      state.session.nooa.config = {
+        ...applyOptimisticPatch(state.session.nooa.config, payload),
+        hasSessionOverride: true,
+        scope: "session"
+      };
     }
-    if (closeAfter) {
-      closeSettingsModal();
+  }
+
+  if (closeAfter) {
+    closeSettingsModal();
+  } else if (state.settingsOpen && !isEditingSettingsInput()) {
+    renderSettingsModal();
+  }
+  if (state.settingsOpen) {
+    setSettingsMetaFeedback(t("保存中...", "Saving..."), "var(--nc-muted)");
+  }
+
+  try {
+    const res = await postJson("/api/config", payload);
+    if (seq !== _settingsSaveSeq) return;
+
+    if (scope === "global") {
+      if (res?.config && !res.config.hasSessionOverride) {
+        state.globalConfig = res.config;
+      } else {
+        try {
+          state.globalConfig = await fetchJson("/api/config?scope=global");
+        } catch {}
+      }
+    } else if (res?.config && state.session?.nooa) {
+      state.session.nooa.config = res.config;
     }
-    if (state.conversationId) {
-      await loadSession();
-      await loadConversations();
-    } else if (state.globalData) {
-      await loadGlobal();
-    }
+
     if (state.settingsOpen) {
-      renderSettingsModal();
+      if (!isEditingSettingsInput()) renderSettingsModal();
+      setSettingsMetaFeedback(t("已保存", "Saved"), "var(--nc-green)", 1600);
+    }
+
+    // Background telemetry sync without blocking interaction
+    if (state.conversationId) {
+      loadSession().catch(() => {});
+      loadConversations().catch(() => {});
+    } else if (state.globalData) {
+      loadGlobal().catch(() => {});
     }
   } catch (err) {
-    if (statusEl) {
-      statusEl.style.display = "block";
-      statusEl.style.color = "var(--nc-red)";
-      statusEl.textContent = t(
-        `保存失败（${err?.message || "未知错误"}）：请刷新或重启侧边栏进程`,
-        `Save failed (${err?.message || "unknown"}): refresh or restart NOOA sidecar`
-      );
+    if (seq !== _settingsSaveSeq) return;
+    // Graceful degradation: roll back optimistic state & surface error
+    state.globalConfig = prevGlobal;
+    if (state.session?.nooa && prevSessionCfg) {
+      state.session.nooa.config = prevSessionCfg;
+    }
+    state.cfgScope = prevScope;
+    state.settingsSaveError = t(
+      `保存失败（${err?.message || "未知错误"}），已恢复原值`,
+      `Save failed (${err?.message || "unknown"}), reverted`
+    );
+    if (state.settingsOpen) {
+      renderSettingsModal();
+      setSettingsMetaFeedback(t("保存失败", "Save failed"), "var(--nc-red)", 3000);
     }
   }
 }
 
-async function openSettingsModal() {
-  state.settingsOpen = true;
-  state.pendingTtlMode = null;
-  state.pendingTtlSec = null;
-  state.pendingAutoArchiveOnRelay = null;
-  state.pendingAutoCompactEnabled = null;
-  const backdrop = document.getElementById("settings-modal-backdrop");
-  if (!state.session?.nooa?.config && !state.globalConfig) {
-    try {
-      const q = state.conversationId ? `?conversationId=${encodeURIComponent(state.conversationId)}` : "";
-      state.globalConfig = await fetchJson(`/api/config${q}`);
-    } catch {}
+function scheduleInputSave(key, patch, delayMs = 450) {
+  const prev = _settingsInputTimers.get(key);
+  if (prev) clearTimeout(prev);
+  if (delayMs <= 0) {
+    _settingsInputTimers.delete(key);
+    saveNooaConfigPatch(patch, false);
+    return;
   }
+  const timer = setTimeout(() => {
+    _settingsInputTimers.delete(key);
+    saveNooaConfigPatch(patch, false);
+  }, delayMs);
+  _settingsInputTimers.set(key, timer);
+}
+
+function openSettingsModal() {
+  state.settingsOpen = true;
+  state.settingsSaveError = null;
+  const backdrop = document.getElementById("settings-modal-backdrop");
+  // Render immediately for 0ms perceived latency, then sync global config in background
   renderSettingsModal();
   if (backdrop) backdrop.classList.remove("hidden");
+  fetchJson("/api/config?scope=global")
+    .then((cfg) => {
+      if (!cfg) return;
+      state.globalConfig = cfg;
+      if (state.settingsOpen && !isEditingSettingsInput()) {
+        renderSettingsModal();
+      }
+    })
+    .catch(() => {});
 }
 
 function closeSettingsModal() {
   state.settingsOpen = false;
-  state.pendingTtlMode = null;
-  state.pendingTtlSec = null;
-  state.pendingAutoArchiveOnRelay = null;
-  state.pendingAutoCompactEnabled = null;
+  state.settingsSaveError = null;
+  for (const timer of _settingsInputTimers.values()) clearTimeout(timer);
+  _settingsInputTimers.clear();
+  if (_settingsStatusTimer) {
+    clearTimeout(_settingsStatusTimer);
+    _settingsStatusTimer = null;
+  }
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (backdrop) backdrop.classList.add("hidden");
 }
 
 function renderSettingsModal() {
   const bodyEl = document.getElementById("settings-modal-body");
-  const metaEl = document.getElementById("settings-modal-meta");
   if (!bodyEl) return;
 
-  const cfgObj = state.session?.nooa?.config || state.globalConfig || {};
-  const thresholds = state.session?.thresholds || cfgObj || {};
+  const sessionCfgObj = state.session?.nooa?.config || {};
   const presetMap = getStrategyPresetMap();
   const hasConv = Boolean(state.conversationId);
-  const hasSessionOverride = Boolean(cfgObj.hasSessionOverride);
-  const activeCfgScope = hasConv
-    ? (state.cfgScope || (hasSessionOverride ? "session" : "global"))
-    : "global";
+  const hasSessionOverride = Boolean(sessionCfgObj.hasSessionOverride);
+  const activeCfgScope = resolveDefaultCfgScope();
+  const cfgObj = activeCfgScope === "global"
+    ? (state.globalConfig || sessionCfgObj)
+    : (sessionCfgObj || state.globalConfig || {});
+  const thresholds = activeCfgScope === "global"
+    ? cfgObj
+    : (state.session?.thresholds || cfgObj || {});
   const activePreset = cfgObj.preset || thresholds.preset || "balanced";
-  const isPaused = Boolean(cfgObj.paused);
+  const isPaused = Boolean(sessionCfgObj.paused);
   const curModelWindowTok = cfgObj.modelWindowTokens ?? thresholds.modelWindowTokens ?? 500000;
   const curMinActiveTok = cfgObj.minActiveTokens ?? thresholds.minActiveTokens ?? 250000;
   const envTok = Number(cfgObj.envelopeTokens ?? thresholds.envelopeTokens ?? 350000) || 0;
@@ -131,91 +296,185 @@ function renderSettingsModal() {
   const curColdTok = cfgObj.minColdReclaimTokens ?? thresholds.minColdReclaimTokens ?? 30000;
   const curCooldown = cfgObj.cooldownTurns ?? thresholds.cooldownTurns ?? 8;
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
-  const curAutoArchiveOnRelay = state.pendingAutoArchiveOnRelay ?? Boolean(cfgObj.autoArchiveOnRelay);
-  const curAutoCompactEnabled = state.pendingAutoCompactEnabled ?? Boolean(cfgObj.autoCompactEnabled);
+  const curAutoArchiveOnRelay = Boolean(state.globalConfig?.autoArchiveOnRelay ?? sessionCfgObj.autoArchiveOnRelay);
+  const curAutoCompactEnabled = Boolean(cfgObj.autoCompactEnabled);
   const curAutoMinTurns = Math.max(1, Number(cfgObj.autoCompactMinTurns ?? 6) || 6);
   const curAutoMaxIdleMin = Math.max(1, Math.round((Number(cfgObj.autoCompactMaxIdleSec ?? 1800) || 1800) / 60));
   const curAutoMaxCount = Math.max(1, Number(cfgObj.autoCompactMaxCount ?? 3) || 3);
-  const acInfo = state.session?.nooa?.autoCompact || null;
-  const acWindowHint = acInfo
-    ? t(
-        `当前冷热窗：${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)}（超 ${fmtTtlShort(acInfo.coldCutoffSec)} 判冷不激活 · 复用起效门槛 ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限"}）`,
-        `Warm window: ${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)} (cold > ${fmtTtlShort(acInfo.coldCutoffSec)}, never woken · floor ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "none"})`
-      )
-    : t(
-        `热窗自动发送 /compact：超时即判冷绝不激活，达上限自动熔断转人工`,
-        `Auto-sends /compact inside warm window only; cold sessions are never woken; trips circuit breaker at cap`
-      );
-  const curTtlMode = state.pendingTtlMode ?? cfgObj.ttlMode ?? thresholds.ttlMode ?? "auto";
-  const curTtl = state.pendingTtlSec ?? cfgObj.ttlSeconds ?? 300;
+  const curTtlMode = cfgObj.ttlMode ?? thresholds.ttlMode ?? "auto";
+  const curTtl = cfgObj.ttlSeconds ?? 300;
   const ttlMeta = state.session?.summary?.ttl || thresholds.ttlMeta || null;
   const liveTtlSec = Number(thresholds.ttlSeconds) || Number(ttlMeta?.ttlSeconds) || 300;
-  const ttlHintText = ttlMeta?.estimated
+  const ttlBadge = curTtlMode === "auto"
+    ? `≈${fmtTtlShort(liveTtlSec)}`
+    : fmtTtlShort(curTtl);
+  const ttlTip = ttlMeta?.estimated
     ? t(
-        `当前模型 ${ttlMeta.matchedKey || ttlMeta.model || "未知"}：动态估算 ${fmtTtlShort(liveTtlSec)}（${ttlMeta.sampleCount} 样本：${ttlMeta.warmCount} 热 / ${ttlMeta.coldCount} 冷）`,
-        `Current (${ttlMeta.matchedKey || ttlMeta.model || "unknown"}): estimated ${fmtTtlShort(liveTtlSec)} (${ttlMeta.sampleCount} samples: ${ttlMeta.warmCount} warm / ${ttlMeta.coldCount} cold)`
+        `模型 ${ttlMeta.matchedKey || ttlMeta.model || ""} · ${ttlMeta.sampleCount} 样本（${ttlMeta.warmCount}热/${ttlMeta.coldCount}冷）`,
+        `${ttlMeta.matchedKey || ttlMeta.model || ""} · ${ttlMeta.sampleCount} samples (${ttlMeta.warmCount}w/${ttlMeta.coldCount}c)`
       )
-    : curTtlMode === "manual"
-      ? t(`当前使用手动固定档位：${fmtTtlShort(curTtl)}`, `Manual fixed TTL: ${fmtTtlShort(curTtl)}`)
-      : t(
-          `当前历史样本不足（${ttlMeta?.sampleCount || 0} 条），回退默认 ${fmtTtlShort(curTtl)}`,
-          `Insufficient history (${ttlMeta?.sampleCount || 0} samples), using fallback ${fmtTtlShort(curTtl)}`
-        );
-  const presetDesc = presetMap[activePreset]
-    ? presetMap[activePreset].desc
-    : t(
-        `自定义策略：起效 ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "不限"} · 提醒 ${envTok > 0 ? fmtK(envTok) : "关"} · 步长 ${fmtK(curDeltaTok)} · 冷却 ${curCooldown}轮`,
-        `Custom: floor ${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "none"} · notice ${envTok > 0 ? fmtK(envTok) : "off"} · step ${fmtK(curDeltaTok)} · cooldown ${curCooldown}t`
-      );
+    : t("自动从历史估算或手动固定云端缓存 TTL", "Auto-estimated from history or fixed manual cache TTL");
 
-  if (metaEl) {
-    metaEl.textContent = hasConv
-      ? t(
-          `当前会话 ${state.conversationId.slice(0, 8)} · ${hasSessionOverride ? "独立策略" : "继承全局"}`,
-          `Session ${state.conversationId.slice(0, 8)} · ${hasSessionOverride ? "Custom override" : "Inherits global"}`
-        )
-      : t("全局默认策略", "Global default policy");
+  const acInfo = state.session?.nooa?.autoCompact || null;
+  const acChip = activeCfgScope === "session" && acInfo
+    ? `${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)}`
+    : "";
+  const acTip = t(
+    "仅热窗内自动发送 /compact；超时判冷绝不激活，达上限自动熔断",
+    "Auto-sends /compact inside warm window only; skips cold sessions; trips breaker at cap"
+  );
+
+  const fineOpen = Boolean(state.settingsFineOpen);
+  const fineSummary = `${curMinActiveTok > 0 ? fmtK(curMinActiveTok) : "0"} · ${envTok > 0 ? fmtK(envTok) : t("关", "off")} · ${curCooldown}t`;
+  const resetDisabled = activeCfgScope === "session" && !hasSessionOverride;
+  const resetLabel = activeCfgScope === "session" ? t("继承全局", "Inherit") : t("重置", "Reset");
+  const resetTip = activeCfgScope === "session"
+    ? t("清除当前会话独立覆盖，恢复继承全局配置", "Clear session override and inherit global policy")
+    : t("恢复全局默认策略（平衡推荐）", "Reset global policy to Balanced defaults");
+
+  if (!_settingsStatusTimer) {
+    updateSettingsMetaDefault();
   }
 
   bodyEl.innerHTML = `
+    <div class="settings-topbar">
+      ${hasConv ? `
+        <div class="settings-scope-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="${activeCfgScope === "session"}" data-cfg-scope="session" class="${activeCfgScope === "session" ? "active" : ""}">
+            <span>${t("当前会话", "Session")}</span>${hasSessionOverride ? `<span class="settings-override-dot" title="${t("存在独立覆盖", "Has custom override")}"></span>` : ""}
+          </button>
+          <button type="button" role="tab" aria-selected="${activeCfgScope === "global"}" data-cfg-scope="global" class="${activeCfgScope === "global" ? "active" : ""}">
+            <span>${t("全局默认", "Global")}</span>
+          </button>
+        </div>
+      ` : `<span class="settings-scope-static">${t("全局默认", "Global Default")}</span>`}
+      <button type="button" id="settings-reset-btn" class="settings-reset-btn" ${resetDisabled ? "disabled" : ""} title="${esc(resetTip)}">${resetLabel}</button>
+    </div>
+
+    ${state.settingsSaveError ? `<div id="env-cfg-status" class="settings-error-bar">${esc(state.settingsSaveError)}</div>` : ""}
+
+    <div class="settings-group">
+      <div class="settings-group-title">
+        <span>${t("治理策略", "Governance Policy")}</span>
+      </div>
+      <div class="preset-grid">
+        ${["tight", "balanced", "relaxed"].map((pid) => `
+          <button type="button" class="preset-card ${activePreset === pid ? "active" : ""}" data-strategy-preset="${pid}" title="${esc(presetMap[pid].tip)}">
+            <span>${esc(presetMap[pid].label)}</span>
+            <span class="preset-sub">${esc(presetMap[pid].sub)}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div class="settings-row">
+        <span class="settings-row-label" title="${esc(ttlTip)}">
+          <span>${t("缓存 TTL", "Cache TTL")}</span>
+          <span class="settings-chip">${esc(ttlBadge)}</span>
+        </span>
+        <div class="settings-seg">
+          <button type="button" data-ttl-mode="auto" class="${curTtlMode === "auto" ? "active" : ""}">${t("自动", "Auto")}</button>
+          <button type="button" data-ttl-mode="manual" data-ttl-opt="300" class="${curTtlMode === "manual" && curTtl <= 600 ? "active" : ""}">5m</button>
+          <button type="button" data-ttl-mode="manual" data-ttl-opt="3600" class="${curTtlMode === "manual" && curTtl > 600 ? "active" : ""}">1h</button>
+        </div>
+      </div>
+      <button type="button" id="settings-fine-toggle" class="settings-disclosure-btn" aria-expanded="${fineOpen}">
+        <span>${t("精细阈值", "Fine Thresholds")}</span>
+        <span class="settings-disclosure-summary">${esc(fineSummary)} ${fineOpen ? "▾" : "▸"}</span>
+      </button>
+      ${fineOpen ? `
+        <div class="fine-grid">
+          <div class="fine-field">
+            <label for="cfg-min-active-k">${t("起效门槛 (K)", "Active Floor (K)")}</label>
+            <input id="cfg-min-active-k" data-cfg-k="minActiveTokens" data-min="0" type="number" min="0" step="10" value="${Math.round(curMinActiveTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-envelope-k">${t("提醒线 (K)", "Notice Line (K)")}</label>
+            <input id="cfg-envelope-k" data-cfg-k="envelopeTokens" data-min="0" type="number" min="0" step="10" value="${Math.round(envTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-delta-k">${t("归档步长 (K)", "Archive Step (K)")}</label>
+            <input id="cfg-delta-k" data-cfg-k="deltaVarTokens" data-min="5" type="number" min="5" step="5" value="${Math.round(curDeltaTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-vel-k">${t("工具增速 (K/轮)", "Tool Vel (K/t)")}</label>
+            <input id="cfg-vel-k" data-cfg-k="toolVelocityTokens" data-min="0" type="number" min="0" step="1" value="${Math.round(curVelTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-dup-k">${t("重复读 (K)", "Dup Read (K)")}</label>
+            <input id="cfg-dup-k" data-cfg-k="dupReclaimTokens" data-min="0" type="number" min="0" step="1" value="${Math.round(curDupTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-cooldown">${t("退避冷却 (轮)", "Cooldown (turns)")}</label>
+            <input id="cfg-cooldown" data-cfg-num="cooldownTurns" data-min="2" data-max="30" type="number" min="2" max="30" step="1" value="${curCooldown}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-cold-k">${t("冷窗冗余 (K)", "Cold Min (K)")}</label>
+            <input id="cfg-cold-k" data-cfg-k="minColdReclaimTokens" data-min="0" type="number" min="0" step="5" value="${Math.round(curColdTok / 1000)}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-max-window-k">${t("窗口上限 (K)", "Max Window (K)")}</label>
+            <input id="cfg-max-window-k" data-cfg-k="modelWindowTokens" data-min="32" type="number" min="32" step="50" value="${Math.round(curModelWindowTok / 1000)}" />
+          </div>
+        </div>
+      ` : ""}
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-row">
+        <span class="settings-row-label" title="${esc(acTip)}">
+          <span>${t("热窗自动压缩", "Warm-Window Auto Compact")}</span>
+          ${acChip ? `<span class="settings-chip">${esc(acChip)}</span>` : ""}
+        </span>
+        <button type="button" id="cfg-auto-compact-btn" class="settings-switch" role="switch" aria-checked="${curAutoCompactEnabled}" title="${esc(acTip)}"></button>
+      </div>
+      ${curAutoCompactEnabled ? `
+        <div class="fine-grid">
+          <div class="fine-field">
+            <label for="cfg-ac-min-turns">${t("最小轮数", "Min Turns")}</label>
+            <input id="cfg-ac-min-turns" data-cfg-num="autoCompactMinTurns" data-min="1" data-max="100" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-ac-max-idle-min">${t("最大闲置 (分)", "Max Idle (min)")}</label>
+            <input id="cfg-ac-max-idle-min" data-cfg-min="autoCompactMaxIdleSec" data-min="1" data-max="1440" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" />
+          </div>
+          <div class="fine-field">
+            <label for="cfg-ac-max-count">${t("上限次数", "Max Count")}</label>
+            <input id="cfg-ac-max-count" data-cfg-num="autoCompactMaxCount" data-min="1" data-max="20" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" />
+          </div>
+        </div>
+      ` : ""}
+    </div>
+
     <div class="settings-group">
       <div class="settings-group-title">
         <span>${t("告警与显示", "Alerts & Display")}</span>
       </div>
       <div class="settings-row">
-        <label class="settings-row-label" for="cfg-hit-watermark">
-          <span>${t("缓存命中率水位线 (%)", "Cache Hit Watermark (%)")}</span>
-          <span class="settings-row-hint">${t("默认 90% · 低于水位标黄，掉零标红", "Default 90% · amber below, red at 0%")}</span>
+        <label class="settings-row-label" for="cfg-hit-watermark" title="${t("低于水位标黄，掉零标红", "Amber below watermark, red at 0%")}">
+          <span>${t("缓存命中水位 (%)", "Cache Hit Watermark (%)")}</span>
         </label>
-        <input id="cfg-hit-watermark" class="settings-num-input" type="number" min="1" max="100" step="5" value="${curHitWatermark}" />
+        <input id="cfg-hit-watermark" class="settings-num-input" data-cfg-num="cacheHitWatermarkPct" data-min="1" data-max="100" type="number" min="1" max="100" step="5" value="${curHitWatermark}" />
       </div>
       <div class="settings-row">
-        <div class="settings-row-label">
+        <span class="settings-row-label" title="${t("暂停当前会话的上下文水位提醒", "Mute context signals for this session")}">
           <span>${t("本会话提醒静音", "Mute Session Signals")}</span>
-          <span class="settings-row-hint">${hasConv ? t("暂停当前会话的上下文水位提醒", "Pause context signals for this session") : t("仅在会话视图可用", "Available in session view")}</span>
-        </div>
-        <button type="button" id="settings-pause-btn" class="env-preset-btn" ${hasConv ? "" : "disabled"} style="${isPaused ? "border-color:var(--nc-amber);color:var(--nc-amber);" : ""}">${isPaused ? t("已静音 · 恢复", "Paused · Resume") : t("正常 · 静音", "Active · Mute")}</button>
+        </span>
+        <button type="button" id="settings-pause-btn" class="settings-switch switch-amber" role="switch" aria-checked="${isPaused}" ${hasConv ? "" : "disabled"}></button>
       </div>
       <div class="settings-row">
-        <div class="settings-row-label">
-          <span>${t("接力后自动归档原会话", "Auto-Archive Source on Relay")}</span>
-          <span class="settings-row-hint">${t("新开接力会话成功后自动归档旧会话，避免侧边栏混淆（默认关闭）", "Automatically archive the source conversation after relay succeeds (default off)")}</span>
-        </div>
-        <button type="button" id="cfg-auto-archive-relay-btn" class="env-preset-btn" style="${curAutoArchiveOnRelay ? "border-color:var(--nc-green);color:var(--nc-green);" : ""}">${curAutoArchiveOnRelay ? t("已开启 · 关闭", "Enabled · Turn Off") : t("已关闭 · 开启", "Off · Enable")}</button>
+        <span class="settings-row-label" title="${t("新开接力会话成功后自动归档原会话", "Auto-archive source conversation after relay succeeds")}">
+          <span>${t("接力自动归档", "Auto-Archive on Relay")}</span>
+        </span>
+        <button type="button" id="cfg-auto-archive-relay-btn" class="settings-switch" role="switch" aria-checked="${curAutoArchiveOnRelay}"></button>
       </div>
       <div class="settings-row">
-        <div class="settings-row-label">
-          <span>${t("界面语言", "Language")}</span>
-        </div>
+        <span class="settings-row-label"><span>${t("语言", "Language")}</span></span>
         <div class="settings-seg">
           <button type="button" data-settings-lang="zh" class="${state.lang !== "en" ? "active" : ""}">中文</button>
-          <button type="button" data-settings-lang="en" class="${state.lang === "en" ? "active" : ""}">English</button>
+          <button type="button" data-settings-lang="en" class="${state.lang === "en" ? "active" : ""}">EN</button>
         </div>
       </div>
       <div class="settings-row">
-        <div class="settings-row-label">
-          <span>${t("主题外观", "Theme")}</span>
-        </div>
+        <span class="settings-row-label"><span>${t("主题", "Theme")}</span></span>
         <div class="settings-seg">
           <button type="button" data-settings-theme="auto" class="${state.themePref === "auto" ? "active" : ""}">${t("跟随", "Auto")}</button>
           <button type="button" data-settings-theme="light" class="${state.themePref === "light" ? "active" : ""}">${t("浅色", "Light")}</button>
@@ -223,109 +482,126 @@ function renderSettingsModal() {
         </div>
       </div>
     </div>
-
-    <div class="settings-group">
-      <div class="settings-group-title">
-        <span>${t("治理策略与物理阈值", "Governance Policy & Thresholds")}</span>
-        ${hasSessionOverride && hasConv ? `<button type="button" id="clear-session-cfg-btn" class="env-preset-btn" title="${t("清除本会话独立覆盖，恢复继承全局策略", "Clear session override and inherit global policy")}">${t("继承全局", "Inherit Global")}</button>` : ""}
-      </div>
-      ${hasConv ? `
-        <div class="scope-row">
-          <div class="scope-seg">
-            <button type="button" data-cfg-scope="session" class="${activeCfgScope === "session" ? "active" : ""}">${t("仅当前会话", "This Session")}</button>
-            <button type="button" data-cfg-scope="global" class="${activeCfgScope === "global" ? "active" : ""}">${t("全局默认", "Global Default")}</button>
-          </div>
-        </div>
-      ` : ""}
-      <div class="preset-grid">
-        ${["tight", "balanced", "relaxed"].map((pid) => `
-          <button type="button" class="preset-card ${activePreset === pid ? "active" : ""}" data-strategy-preset="${pid}">
-            <span>${esc(presetMap[pid].label)}</span>
-            <span class="preset-sub">${esc(presetMap[pid].sub)}</span>
-          </button>
-        `).join("")}
-      </div>
-      <div class="preset-desc">${esc(presetDesc)}${activeCfgScope === "session" ? t("（保存仅作用于当前会话）", " (applies to this session only)") : t("（保存为全局默认策略）", " (saves as global default)")}</div>
-      <div class="fine-grid">
-        <div class="fine-field">
-          <label for="cfg-min-active-k">${t("0. 治理起效门槛 (K, 0=不限)", "0. Active Floor (K, 0=none)")}</label>
-          <input id="cfg-min-active-k" type="number" min="0" step="10" value="${Math.round(curMinActiveTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-envelope-k">${t("1. 提醒线 (K, 0=关)", "1. Notice Line (K, 0=off)")}</label>
-          <input id="cfg-envelope-k" type="number" min="0" step="10" value="${Math.round(envTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-delta-k">${t("2. 归档步长 (K)", "2. Archive Step (K)")}</label>
-          <input id="cfg-delta-k" type="number" min="5" step="5" value="${Math.round(curDeltaTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-vel-k">${t("3a. 工具增速门槛 (K/轮)", "3a. Tool Velocity (K/turn)")}</label>
-          <input id="cfg-vel-k" type="number" min="0" step="1" value="${Math.round(curVelTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-dup-k">${t("3b. 重复读门槛 (K, 0=关)", "3b. Dup Read Floor (K, 0=off)")}</label>
-          <input id="cfg-dup-k" type="number" min="0" step="1" value="${Math.round(curDupTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-cooldown">${t("4. 退避冷却 (轮, 2-30)", "4. Cooldown (turns, 2-30)")}</label>
-          <input id="cfg-cooldown" type="number" min="2" max="30" step="1" value="${curCooldown}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-cold-k">${t("5a. 冷窗最低冗余 (K)", "5a. Cold Reclaim Min (K)")}</label>
-          <input id="cfg-cold-k" type="number" min="0" step="5" value="${Math.round(curColdTok / 1000)}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-max-window-k">${t("模型窗口上限 (K)", "Max Token Window (K)")}</label>
-          <input id="cfg-max-window-k" type="number" min="32" step="50" value="${Math.round(curModelWindowTok / 1000)}" />
-        </div>
-      </div>
-      <div class="fine-field">
-        <label>${t("5b. 云端缓存有效期（默认从历史自动估算）", "5b. Cloud Cache TTL (auto-estimated from history)")}</label>
-        <div class="ttl-seg">
-          <button type="button" data-ttl-mode="auto" class="${curTtlMode === "auto" ? "active" : ""}">${t("自动估算", "Auto (History)")}</button>
-          <button type="button" data-ttl-mode="manual" data-ttl-opt="300" class="${curTtlMode === "manual" && curTtl <= 600 ? "active" : ""}">${t("5 分钟 (300s)", "5m (300s)")}</button>
-          <button type="button" data-ttl-mode="manual" data-ttl-opt="3600" class="${curTtlMode === "manual" && curTtl > 600 ? "active" : ""}">${t("1 小时 (3600s)", "1h (3600s)")}</button>
-        </div>
-        <span class="settings-row-hint" style="margin-top:3px;">${esc(ttlHintText)}</span>
-      </div>
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-group-title">
-        <span>${t("热窗自动压缩（防冷 / 防空转）", "Warm-Window Auto Compact")}</span>
-      </div>
-      <div class="settings-row">
-        <div class="settings-row-label">
-          <span>${t("开启自动 /compact", "Enable Auto /compact")}</span>
-          <span class="settings-row-hint">${t("仅在热窗内经 IDE 原生发送；冷任务与无新人工输入的会话绝不触发", "Sends /compact natively in warm window only; skips cold & idle-loop sessions")}</span>
-        </div>
-        <button type="button" id="cfg-auto-compact-btn" class="env-preset-btn" style="${curAutoCompactEnabled ? "border-color:var(--nc-green);color:var(--nc-green);" : ""}">${curAutoCompactEnabled ? t("已开启 · 关闭", "Enabled · Turn Off") : t("已关闭 · 开启", "Off · Enable")}</button>
-      </div>
-      <div class="fine-grid">
-        <div class="fine-field">
-          <label for="cfg-ac-min-turns">${t("最小轮数 (距上次压缩)", "Min Turns (since compact)")}</label>
-          <input id="cfg-ac-min-turns" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-ac-max-idle-min">${t("最大闲置时间 (分钟)", "Max Idle Time (min)")}</label>
-          <input id="cfg-ac-max-idle-min" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" />
-        </div>
-        <div class="fine-field">
-          <label for="cfg-ac-max-count">${t("单会话上限次数 (熔断)", "Max Auto Count (breaker)")}</label>
-          <input id="cfg-ac-max-count" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" />
-        </div>
-      </div>
-      <span class="settings-row-hint">${esc(acWindowHint)}</span>
-    </div>
-
-    <div class="settings-actions">
-      <button type="button" id="fine-save-btn" class="btn-primary">${t("保存设置", "Save Settings")}</button>
-      <button type="button" id="fine-reset-btn">${activeCfgScope === "session" ? t("恢复继承全局", "Inherit Global") : t("恢复默认 (平衡)", "Reset (Balanced)")}</button>
-    </div>
-    <div id="env-cfg-status" style="font-size:10px;color:var(--nc-red);display:none;"></div>
   `;
 
+  // Scope tabs
+  bodyEl.querySelectorAll("[data-cfg-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextScope = btn.getAttribute("data-cfg-scope") === "session" ? "session" : "global";
+      if (nextScope === activeCfgScope) return;
+      state.cfgScope = nextScope;
+      state.settingsSaveError = null;
+      renderSettingsModal();
+      if (nextScope === "global" && !state.globalConfig) {
+        fetchJson("/api/config?scope=global")
+          .then((cfg) => {
+            if (cfg) {
+              state.globalConfig = cfg;
+              if (state.settingsOpen && !isEditingSettingsInput()) renderSettingsModal();
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  });
+
+  // Reset / Inherit Global beside scope tabs
+  const resetBtn = document.getElementById("settings-reset-btn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      if (activeCfgScope === "session") {
+        saveNooaConfigPatch({ scope: "session", clearSessionOverride: true }, false);
+      } else {
+        saveNooaConfigPatch({ scope: "global", reset: true }, false);
+      }
+    });
+  }
+
+  // Presets (instant optimistic save)
+  bodyEl.querySelectorAll("[data-strategy-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.getAttribute("data-strategy-preset");
+      if (pid) saveNooaConfigPatch({ preset: pid }, false);
+    });
+  });
+
+  // TTL segments (instant optimistic save)
+  bodyEl.querySelectorAll("[data-ttl-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-ttl-mode") === "manual" ? "manual" : "auto";
+      const opt = Number(btn.getAttribute("data-ttl-opt"));
+      const patch = mode === "manual" && Number.isFinite(opt) && opt >= 60
+        ? { ttlMode: "manual", ttlSeconds: opt }
+        : { ttlMode: "auto" };
+      saveNooaConfigPatch(patch, false);
+    });
+  });
+
+  // Progressive disclosure toggle for fine thresholds
+  const fineToggleBtn = document.getElementById("settings-fine-toggle");
+  if (fineToggleBtn) {
+    fineToggleBtn.addEventListener("click", () => {
+      state.settingsFineOpen = !state.settingsFineOpen;
+      renderSettingsModal();
+    });
+  }
+
+  // Switches (instant optimistic save)
+  const autoCompactBtn = document.getElementById("cfg-auto-compact-btn");
+  if (autoCompactBtn) {
+    autoCompactBtn.addEventListener("click", () => {
+      saveNooaConfigPatch({ autoCompactEnabled: !curAutoCompactEnabled }, false);
+    });
+  }
+  const pauseBtn = document.getElementById("settings-pause-btn");
+  if (pauseBtn && hasConv) {
+    pauseBtn.addEventListener("click", () => {
+      saveNooaConfigPatch({ scope: "session", paused: !isPaused }, false);
+    });
+  }
+  const autoArchiveBtn = document.getElementById("cfg-auto-archive-relay-btn");
+  if (autoArchiveBtn) {
+    autoArchiveBtn.addEventListener("click", () => {
+      saveNooaConfigPatch({ scope: "global", autoArchiveOnRelay: !curAutoArchiveOnRelay }, false);
+    });
+  }
+
+  // Numeric inputs (debounced on input, immediate on change)
+  const bindNumericInput = (input, parseVal) => {
+    const key = input.id;
+    const emit = (delay) => {
+      const patch = parseVal(Number(input.value));
+      if (patch) scheduleInputSave(key, patch, delay);
+    };
+    input.addEventListener("input", () => emit(450));
+    input.addEventListener("change", () => emit(0));
+  };
+
+  bodyEl.querySelectorAll("input[data-cfg-k]").forEach((input) => {
+    const field = input.getAttribute("data-cfg-k");
+    const minVal = Number(input.getAttribute("data-min") || 0);
+    bindNumericInput(input, (v) =>
+      Number.isFinite(v) && v >= minVal ? { [field]: Math.round(v * 1000) } : null
+    );
+  });
+  bodyEl.querySelectorAll("input[data-cfg-num]").forEach((input) => {
+    const field = input.getAttribute("data-cfg-num");
+    const minVal = Number(input.getAttribute("data-min") || 1);
+    const maxVal = Number(input.getAttribute("data-max") || 100);
+    bindNumericInput(input, (v) =>
+      Number.isFinite(v) && v >= minVal && v <= maxVal ? { [field]: Math.round(v) } : null
+    );
+  });
+  bodyEl.querySelectorAll("input[data-cfg-min]").forEach((input) => {
+    const field = input.getAttribute("data-cfg-min");
+    const minVal = Number(input.getAttribute("data-min") || 1);
+    const maxVal = Number(input.getAttribute("data-max") || 1440);
+    bindNumericInput(input, (v) =>
+      Number.isFinite(v) && v >= minVal && v <= maxVal ? { [field]: Math.round(v * 60) } : null
+    );
+  });
+
+  // Language & Theme
   bodyEl.querySelectorAll("[data-settings-lang]").forEach((btn) => {
     btn.addEventListener("click", () => {
       applyLang(btn.getAttribute("data-settings-lang"), true);
@@ -336,96 +612,4 @@ function renderSettingsModal() {
       applyTheme(btn.getAttribute("data-settings-theme"), true);
     });
   });
-  const pauseBtn = document.getElementById("settings-pause-btn");
-  if (pauseBtn && hasConv) {
-    pauseBtn.addEventListener("click", () => {
-      saveNooaConfigPatch({ scope: "session", paused: !isPaused }, false);
-    });
-  }
-  bodyEl.querySelectorAll("[data-cfg-scope]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cfgScope = btn.getAttribute("data-cfg-scope") === "session" ? "session" : "global";
-      renderSettingsModal();
-    });
-  });
-  const clearSessionBtn = document.getElementById("clear-session-cfg-btn");
-  if (clearSessionBtn) {
-    clearSessionBtn.addEventListener("click", () => {
-      saveNooaConfigPatch({ scope: "session", clearSessionOverride: true }, false);
-    });
-  }
-  bodyEl.querySelectorAll("[data-strategy-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const pid = btn.getAttribute("data-strategy-preset");
-      if (pid) saveNooaConfigPatch({ preset: pid }, false);
-    });
-  });
-  bodyEl.querySelectorAll("[data-ttl-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.getAttribute("data-ttl-mode") === "manual" ? "manual" : "auto";
-      state.pendingTtlMode = mode;
-      const opt = Number(btn.getAttribute("data-ttl-opt"));
-      if (mode === "manual" && Number.isFinite(opt) && opt >= 60) {
-        state.pendingTtlSec = opt;
-      }
-      renderSettingsModal();
-    });
-  });
-  const autoArchiveBtn = document.getElementById("cfg-auto-archive-relay-btn");
-  if (autoArchiveBtn) {
-    autoArchiveBtn.addEventListener("click", () => {
-      state.pendingAutoArchiveOnRelay = !curAutoArchiveOnRelay;
-      renderSettingsModal();
-    });
-  }
-  const autoCompactBtn = document.getElementById("cfg-auto-compact-btn");
-  if (autoCompactBtn) {
-    autoCompactBtn.addEventListener("click", () => {
-      state.pendingAutoCompactEnabled = !curAutoCompactEnabled;
-      renderSettingsModal();
-    });
-  }
-  const fineSaveBtn = document.getElementById("fine-save-btn");
-  if (fineSaveBtn) {
-    fineSaveBtn.addEventListener("click", () => {
-      const readK = (id, minVal) => {
-        const v = Number(document.getElementById(id)?.value);
-        return Number.isFinite(v) && v >= minVal ? Math.round(v * 1000) : undefined;
-      };
-      const cd = Number(document.getElementById("cfg-cooldown")?.value);
-      const wm = Number(document.getElementById("cfg-hit-watermark")?.value);
-      const acMinTurns = Number(document.getElementById("cfg-ac-min-turns")?.value);
-      const acMaxIdleMin = Number(document.getElementById("cfg-ac-max-idle-min")?.value);
-      const acMaxCount = Number(document.getElementById("cfg-ac-max-count")?.value);
-      const patch = {
-        modelWindowTokens: readK("cfg-max-window-k", 32),
-        minActiveTokens: readK("cfg-min-active-k", 0),
-        envelopeTokens: readK("cfg-envelope-k", 0),
-        deltaVarTokens: readK("cfg-delta-k", 5),
-        toolVelocityTokens: readK("cfg-vel-k", 0),
-        dupReclaimTokens: readK("cfg-dup-k", 0),
-        minColdReclaimTokens: readK("cfg-cold-k", 0),
-        cacheHitWatermarkPct: Number.isFinite(wm) ? Math.max(1, Math.min(100, Math.round(wm))) : undefined,
-        cooldownTurns: Number.isFinite(cd) ? Math.max(2, Math.min(30, Math.round(cd))) : undefined,
-        autoArchiveOnRelay: curAutoArchiveOnRelay,
-        autoCompactEnabled: curAutoCompactEnabled,
-        autoCompactMinTurns: Number.isFinite(acMinTurns) ? Math.max(1, Math.min(100, Math.round(acMinTurns))) : undefined,
-        autoCompactMaxIdleSec: Number.isFinite(acMaxIdleMin) ? Math.max(60, Math.min(86400, Math.round(acMaxIdleMin * 60))) : undefined,
-        autoCompactMaxCount: Number.isFinite(acMaxCount) ? Math.max(1, Math.min(20, Math.round(acMaxCount))) : undefined,
-        ttlMode: curTtlMode,
-        ...(curTtlMode === "manual" ? { ttlSeconds: curTtl } : {})
-      };
-      saveNooaConfigPatch(patch, true);
-    });
-  }
-  const fineResetBtn = document.getElementById("fine-reset-btn");
-  if (fineResetBtn) {
-    fineResetBtn.addEventListener("click", () => {
-      if (activeCfgScope === "session") {
-        saveNooaConfigPatch({ scope: "session", clearSessionOverride: true }, false);
-      } else {
-        saveNooaConfigPatch({ scope: "global", reset: true }, false);
-      }
-    });
-  }
 }

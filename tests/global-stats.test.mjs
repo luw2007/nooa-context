@@ -241,4 +241,88 @@ describe("buildGlobalOverview", () => {
     assert.equal(abaOut.sessions[0].sessionMode, "model_switch");
     assert.equal(abaOut.sessions[0].manualSwitchCount, 2);
   });
+
+  it("filters sessions, stats, archives, and checkpoints by range (24h, today, 7d) and clamps >7d to 7d", () => {
+    const rangeDb = path.join(tmpDir, "range-global.db");
+    const rangeStore = new NooaContextStore(rangeDb);
+    try {
+      const mkTranscript = (name, model, cacheRead) =>
+        writeJsonl(name, [
+          { step_index: 0, type: "USER_INPUT", content: name },
+          { step_index: 1, type: "PLANNER_RESPONSE", model, input_tokens: 10000, cache_read_tokens: 0 },
+          {
+            step_index: 2,
+            type: "SYSTEM_MESSAGE",
+            content: '<nooa_context_watermark tier="1" active_tokens="60000">Tier 1</nooa_context_watermark>'
+          },
+          { step_index: 3, type: "PLANNER_RESPONSE", model, input_tokens: 2000, cache_read_tokens: cacheRead }
+        ]);
+
+      // Use local noon so "today" (local 00:00) is 12h ago while "24h" includes yesterday evening (18h ago)
+      const nowMs = new Date(2026, 11, 8, 12, 0, 0, 0).getTime();
+      const HOUR = 60 * 60 * 1000;
+      const DAY = 24 * HOUR;
+      const items = [
+        { id: "c-today", ts: nowMs - 2 * HOUR, model: "m-today", cacheRead: 10000 },
+        { id: "c-18h", ts: nowMs - 18 * HOUR, model: "m-18h", cacheRead: 20000 },
+        { id: "c-5d", ts: nowMs - 5 * DAY, model: "m-5d", cacheRead: 30000 },
+        { id: "c-10d", ts: nowMs - 10 * DAY, model: "m-10d", cacheRead: 40000 }
+      ];
+
+      const conversations = items.map((item) => {
+        const iso = new Date(item.ts).toISOString();
+        rangeStore.setWatermark(item.id, 1, 60000);
+        rangeStore.upsertArchive({ conversationId: item.id, tag: `tag-${item.id}`, summary: `Summary ${item.id}`, rawPointers: ["p.js#L1"] });
+        rangeStore.saveCheckpoint({ conversationId: item.id, goal: `Goal ${item.id}`, payload: {} });
+        rangeStore.db.prepare("UPDATE watermarks SET updated_at = ? WHERE conversation_id = ?").run(iso, item.id);
+        rangeStore.db.prepare("UPDATE archives SET created_at = ? WHERE conversation_id = ?").run(iso, item.id);
+        rangeStore.db.prepare("UPDATE checkpoints SET created_at = ? WHERE conversation_id = ?").run(iso, item.id);
+        return {
+          conversationId: item.id,
+          product: "antigravity",
+          title: item.id,
+          updatedAt: iso,
+          mtimeMs: item.ts,
+          transcriptPath: mkTranscript(`${item.id}.jsonl`, item.model, item.cacheRead)
+        };
+      });
+
+      const outToday = buildGlobalOverview({ store: rangeStore, conversations, range: "today", nowMs });
+      assert.equal(outToday.range.key, "today");
+      assert.equal(outToday.range.maxDays, 7);
+      assert.deepEqual(outToday.sessions.map((s) => s.conversationId), ["c-today"]);
+      assert.equal(outToday.execution.scannedSessions, 1);
+      assert.equal(outToday.execution.dbCounts.archives, 1);
+      assert.equal(outToday.execution.dbCounts.checkpoints, 1);
+      assert.equal(outToday.archives.length, 1);
+      assert.equal(outToday.checkpoints.length, 1);
+      assert.equal(outToday.roi.governedCacheReadTokens, 10000);
+
+      const out24h = buildGlobalOverview({ store: rangeStore, conversations, range: "24h", nowMs });
+      assert.equal(out24h.range.key, "24h");
+      assert.deepEqual(out24h.sessions.map((s) => s.conversationId), ["c-today", "c-18h"]);
+      assert.equal(out24h.execution.scannedSessions, 2);
+      assert.equal(out24h.execution.dbCounts.archives, 2);
+      assert.equal(out24h.archives.length, 2);
+      assert.equal(out24h.checkpoints.length, 2);
+      assert.equal(out24h.roi.governedCacheReadTokens, 30000);
+
+      const out7d = buildGlobalOverview({ store: rangeStore, conversations, range: "7d", nowMs });
+      assert.equal(out7d.range.key, "7d");
+      assert.deepEqual(out7d.sessions.map((s) => s.conversationId), ["c-today", "c-18h", "c-5d"]);
+      assert.equal(out7d.execution.scannedSessions, 3);
+      assert.equal(out7d.execution.dbCounts.archives, 3);
+      assert.equal(out7d.archives.length, 3);
+      assert.equal(out7d.checkpoints.length, 3);
+      assert.equal(out7d.roi.governedCacheReadTokens, 60000);
+
+      // Invalid / >7d ranges must clamp to 7d (max 7 days)
+      const outClamped = buildGlobalOverview({ store: rangeStore, conversations, range: "30d", nowMs });
+      assert.equal(outClamped.range.key, "7d");
+      assert.deepEqual(outClamped.sessions.map((s) => s.conversationId), ["c-today", "c-18h", "c-5d"]);
+      assert.equal(outClamped.archives.length, 3);
+    } finally {
+      rangeStore.close();
+    }
+  });
 });

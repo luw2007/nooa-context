@@ -59,6 +59,17 @@
           <div id="conv-options-list" class="conv-options-list"></div>
         </div>
       </div>
+      <div id="global-range-bar" class="global-range-bar hidden">
+        <div class="global-range-left">
+          <span id="global-range-label" class="global-range-label">范围</span>
+          <div class="global-range-seg" role="group" aria-labelledby="global-range-label">
+            <button type="button" class="global-range-btn" data-global-range="24h" id="global-range-24h" aria-pressed="false">最近24h</button>
+            <button type="button" class="global-range-btn" data-global-range="today" id="global-range-today" aria-pressed="false">今天</button>
+            <button type="button" class="global-range-btn active" data-global-range="7d" id="global-range-7d" aria-pressed="true">7天</button>
+          </div>
+        </div>
+        <span id="global-range-hint" class="global-range-hint mono">最多 7 天</span>
+      </div>
   </div>
 
   <div id="session-view">

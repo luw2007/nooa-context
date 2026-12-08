@@ -12,7 +12,7 @@ import {
   getStepFullContent
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
-import { buildGlobalOverview } from "../../lib/global-stats.mjs";
+import { buildGlobalOverview, normalizeGlobalRange } from "../../lib/global-stats.mjs";
 import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
@@ -408,10 +408,12 @@ function handleRequest(query = {}, hostConversationId = null) {
 }
 
 function handleGetConfig(query = {}, hostConversationId = null) {
-  const cid =
-    (typeof query?.conversationId === "string" && query.conversationId.trim()) ||
-    hostConversationId ||
-    undefined;
+  const isGlobalScope = query?.scope === "global";
+  const cid = isGlobalScope
+    ? undefined
+    : (typeof query?.conversationId === "string" && query.conversationId.trim()) ||
+      hostConversationId ||
+      undefined;
   const cfg = loadNooaConfig({ conversationId: cid });
   return {
     ...serializePublicConfig(cfg),
@@ -534,8 +536,9 @@ async function handleRelay(body = {}, hostConversationId = null) {
   }
 }
 
-function handleGlobal() {
-  return buildGlobalOverview({ store, limit: 40 });
+function handleGlobal(query = {}) {
+  const range = normalizeGlobalRange(query?.range, "7d");
+  return buildGlobalOverview({ store, limit: 100, range });
 }
 
 function handleItems(query = {}, hostConversationId = null) {
@@ -624,7 +627,7 @@ if (isSidecarEnv) {
   app.api("/api/conversations", () => handleConversations(app.config?.conversationId), "GET");
   app.api("/api/session", (data) => handleSession(data, app.config?.conversationId), "GET");
   app.api("/api/request", (data) => handleRequest(data, app.config?.conversationId), "GET");
-  app.api("/api/global", () => handleGlobal(), "GET");
+  app.api("/api/global", (data) => handleGlobal(data), "GET");
   app.api("/api/items", (data) => handleItems(data, app.config?.conversationId), "GET");
   app.api("/api/step", (data) => handleStep(data, app.config?.conversationId), "GET");
   app.api("/api/config", (data) => handleGetConfig(data, app.config?.conversationId), "GET");
@@ -723,7 +726,7 @@ if (isSidecarEnv) {
     }
     if (req.method === "GET" && url.pathname === "/api/global") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(handleGlobal()));
+      res.end(JSON.stringify(handleGlobal(query)));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/items") {

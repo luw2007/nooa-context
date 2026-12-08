@@ -1,6 +1,30 @@
+let globalLoadSeq = 0;
+
+function normalizeGlobalRangeKey(v) {
+  const s = String(v || "").trim().toLowerCase();
+  return s === "24h" || s === "today" || s === "7d" ? s : "7d";
+}
+
+function syncGlobalRangeBar() {
+  document.querySelectorAll(".global-range-btn").forEach((btn) => {
+    const active = btn.getAttribute("data-global-range") === state.globalRange;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const hint = document.getElementById("global-range-hint");
+  if (hint) {
+    const scanned = state.globalData?.execution?.scannedSessions;
+    hint.textContent =
+      typeof scanned === "number"
+        ? t(`${scanned} 会话 · 最多7天`, `${scanned} sess · Max 7d`)
+        : t("最多 7 天", "Max 7d");
+  }
+}
+
 function renderGlobalView() {
   const g = state.globalData;
   if (!g) return;
+  syncGlobalRangeBar();
   const ex = g.execution;
   const roi = g.roi;
 
@@ -325,9 +349,11 @@ async function setMode(mode) {
   document.getElementById("session-view").classList.toggle("hidden", mode !== "session");
   document.getElementById("global-view").classList.toggle("hidden", mode !== "global");
   document.getElementById("conv-picker-wrap").classList.toggle("hidden", mode !== "session");
+  document.getElementById("global-range-bar").classList.toggle("hidden", mode !== "global");
   document.getElementById("ttl-pill").classList.toggle("hidden", mode !== "session");
   document.getElementById("global-health-pill").classList.toggle("hidden", mode !== "global");
   if (mode === "global") {
+    syncGlobalRangeBar();
     await loadGlobal();
   }
 }
@@ -339,19 +365,26 @@ async function jumpToSession(cid) {
 }
 
 async function loadGlobal() {
+  const reqSeq = ++globalLoadSeq;
+  const globalView = document.getElementById("global-view");
   const roiCard = document.getElementById("global-roi-card");
   if (!state.globalData) {
     roiCard.innerHTML = `<div class="empty">${t("正在汇总本地会话与归档数据库...", "Aggregating local sessions and archive store...")}</div>`;
+  } else if (globalView) {
+    globalView.classList.add("is-loading");
   }
   try {
+    const q = new URLSearchParams({ range: state.globalRange });
     const [globalRes, cfgRes] = await Promise.all([
-      fetchJson("/api/global"),
+      fetchJson(`/api/global?${q.toString()}`),
       state.globalConfig ? Promise.resolve(state.globalConfig) : fetchJson("/api/config").catch(() => null)
     ]);
+    if (reqSeq !== globalLoadSeq) return;
     if (cfgRes) state.globalConfig = cfgRes;
     state.globalData = globalRes;
     renderGlobalView();
   } catch (err) {
+    if (reqSeq !== globalLoadSeq) return;
     roiCard.innerHTML = `
       <div class="empty" style="text-align:left;padding:6px 4px;line-height:1.5;">
         <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t("全局视图数据加载失败", "Failed to load Global view")} (${esc(err?.message || "unknown")})</div>
@@ -363,6 +396,10 @@ async function loadGlobal() {
     document.getElementById("global-detail-body").innerHTML = `<div class="empty">${t("暂无明细", "No details")}</div>`;
     const retryBtn = document.getElementById("global-retry-btn");
     if (retryBtn) retryBtn.addEventListener("click", () => loadGlobal());
+  } finally {
+    if (reqSeq === globalLoadSeq && globalView) {
+      globalView.classList.remove("is-loading");
+    }
   }
 }
 
@@ -462,8 +499,14 @@ let savedThemePref = "auto";
 try { savedThemePref = localStorage.getItem("nooa-theme-pref") || "auto"; } catch {}
 let savedPalette = "default";
 try { savedPalette = localStorage.getItem("nooa-palette") || "default"; } catch {}
+let savedGlobalRange = urlParams.get("range") || "";
+if (!savedGlobalRange) {
+  try { savedGlobalRange = localStorage.getItem("nooa-global-range") || ""; } catch {}
+}
+state.globalRange = normalizeGlobalRangeKey(savedGlobalRange);
 state.lang = savedLang === "en" ? "en" : "zh";
 applyStaticI18n();
+syncGlobalRangeBar();
 applyTheme(savedThemePref, false);
 applyPalette(savedPalette, false);
 
@@ -491,6 +534,17 @@ document.querySelectorAll(".gtab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.globalTab = btn.getAttribute("data-gtab");
     renderGlobalDetail();
+  });
+});
+
+document.querySelectorAll(".global-range-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const nextRange = normalizeGlobalRangeKey(btn.getAttribute("data-global-range"));
+    if (nextRange === state.globalRange && state.globalData) return;
+    state.globalRange = nextRange;
+    try { localStorage.setItem("nooa-global-range", nextRange); } catch {}
+    syncGlobalRangeBar();
+    await loadGlobal();
   });
 });
 
