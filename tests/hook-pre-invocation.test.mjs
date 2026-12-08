@@ -7,6 +7,7 @@ import path from "node:path";
 import { after, describe, it } from "node:test";
 import { evaluatePreInvocation, handleSlashCommand, parseNooaSlashCommand } from "../hooks/pre-invocation.mjs";
 import { saveNooaConfig } from "../lib/config.mjs";
+import { getRelayBridgeDir, startRelayBridgeWatcher } from "../lib/relay.mjs";
 import { NooaContextStore } from "../lib/store.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
@@ -658,5 +659,46 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(compactCopied.length, 1);
     assert.match(compactCopied[0], /^\[\/compact\]\(slashCommand;compact\) /);
     assert.match(multiTurn.injectSteps[0].errorMessage.userMessage, /\[\/compact\]\(slashCommand;compact\) /);
+  });
+
+  it("relays /nooa-context new through local Sidecar bridge when hook lacks LS credentials", async () => {
+    const bridgeDirRoot = fs.mkdtempSync(path.join(tmpDir, "bridge-"));
+    const bridgeDb = path.join(bridgeDirRoot, "nooa-context.db");
+    const cid = "hook-bridge-conv";
+    writeTrajectory([{ uncached: 30000, cacheRead: 120000, createdAt: "2026-12-08T10:00:00.000Z" }]);
+
+    // 1) Without running Sidecar bridge, fails fast to clipboard fallback
+    const fallbackOut = await handleSlashCommand(
+      { conversationId: cid, transcriptPath: tmpTranscript, lastUserInput: "/nooa-context new" },
+      { dbPath: bridgeDb, lsAddress: "", csrfToken: "", lang: "zh", copyToClipboard: () => true }
+    );
+    assert.equal(fallbackOut?.terminationBehavior, "terminate");
+    assert.match(fallbackOut.injectSteps[0].errorMessage.userMessage, /未检测到运行中的 NOOA Sidecar/);
+
+    // 2) With active Sidecar bridge watcher, creates relay without LS env vars in hook
+    let receivedReq = null;
+    const watcher = startRelayBridgeWatcher({
+      dbPath: bridgeDb,
+      onRequest: async (req) => {
+        receivedReq = req;
+        return { ok: true, conversationId: "relay-bridge-new-1", archivedSource: true };
+      }
+    });
+    try {
+      const bridgedOut = await handleSlashCommand(
+        { conversationId: cid, transcriptPath: tmpTranscript, lastUserInput: "/nooa-context new Bridge Title" },
+        { dbPath: bridgeDb, lsAddress: "", csrfToken: "", lang: "zh", copyToClipboard: () => false }
+      );
+      assert.equal(bridgedOut?.terminationBehavior, "terminate");
+      assert.match(bridgedOut.injectSteps[0].errorMessage.userMessage, /conversation:\/\/relay-bridge-new-1/);
+      assert.match(bridgedOut.injectSteps[0].errorMessage.userMessage, /已归档源会话/);
+      assert.equal(receivedReq?.conversationId, cid);
+      assert.equal(receivedReq?.title, "Bridge Title");
+      assert.match(receivedReq?.packMarkdown || "", /NOOA Context Zero-Inference Recovery Pack/);
+      const leftover = fs.readdirSync(getRelayBridgeDir(bridgeDb)).filter((f) => f.endsWith(".json"));
+      assert.deepEqual(leftover, []);
+    } finally {
+      watcher.close();
+    }
   });
 });

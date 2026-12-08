@@ -13,7 +13,7 @@ import {
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
 import { buildGlobalOverview, normalizeGlobalRange } from "../../lib/global-stats.mjs";
-import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
+import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope, startRelayBridgeWatcher } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
 import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
@@ -462,7 +462,14 @@ function handleRecoveryPack(query = {}, hostConversationId = null) {
 
 async function handleRelay(body = {}, hostConversationId = null) {
   const { conversationId, transcriptPath } = resolveTargetConversation(body || {}, hostConversationId);
-  const pack = handleRecoveryPack({ conversationId }, hostConversationId);
+  const pack =
+    typeof body?.packMarkdown === "string" && body.packMarkdown.trim()
+      ? {
+          conversationId,
+          archiveCount: store.listArchivesAsc(conversationId).length,
+          markdown: body.packMarkdown
+        }
+      : handleRecoveryPack({ conversationId }, hostConversationId);
   const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (!lsAddress || !csrfToken) {
@@ -640,6 +647,12 @@ if (isSidecarEnv) {
   app.api("/api/auto-compact/reset", (data) => autoCompactRunner.handleReset(data, app.config?.conversationId), "POST");
   app.api("/api/auto-compact/trigger", (data) => autoCompactRunner.handleTrigger(data, app.config?.conversationId), "POST");
   autoCompactRunner.start(app);
+  const relayBridge = startRelayBridgeWatcher({
+    dbPath: store.dbPath,
+    onRequest: (req) => handleRelay(req, app.config?.conversationId)
+  });
+  process.once("SIGTERM", () => relayBridge.close());
+  process.once("SIGINT", () => relayBridge.close());
   await app.run();
 } else {
   const MAX_JSON_BODY_BYTES = 1_048_576;

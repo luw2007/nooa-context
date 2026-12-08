@@ -14,7 +14,7 @@ import {
   buildSessionTelemetry
 } from "../lib/breakdown.mjs";
 import { loadNooaConfig } from "../lib/config.mjs";
-import { archiveConversation, formatRelayTitle, resolveRelayScope } from "../lib/relay.mjs";
+import { archiveConversation, formatRelayTitle, requestRelayViaBridge, resolveRelayScope } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
 import { resolveTranscriptPath } from "../lib/transcript.mjs";
 import { formatTtlShort } from "../lib/ttl-estimator.mjs";
@@ -324,6 +324,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     // parsed.command === "new"
     const lsAddress = options.lsAddress ?? process.env.ANTIGRAVITY_LS_ADDRESS;
     const csrfToken = options.csrfToken ?? process.env.ANTIGRAVITY_CSRF_TOKEN;
+    let bridgeReason = null;
     if (lsAddress && csrfToken) {
       const scope = await resolveRelayScope(lsAddress, csrfToken, conversationId);
       const reqBody = {
@@ -384,6 +385,28 @@ export async function handleSlashCommand(payload = {}, options = {}) {
           }
         }
       } catch {}
+    } else {
+      const bridged = await requestRelayViaBridge({
+        dbPath,
+        conversationId,
+        title: parsed.args || "",
+        packMarkdown
+      });
+      if (bridged?.ok && bridged.conversationId) {
+        const text = isZh
+          ? [
+              `[NOOA 已新开接力对话 · 零令牌拦截 · 已合并 ${archives.length} 条归档${bridged.archivedSource ? " · 已归档源会话" : ""}]`,
+              `新对话：conversation://${bridged.conversationId}`,
+              `源会话：${conversationId.slice(0, 8)}（活跃上下文 ${formatK(activeTokens)}）`
+            ].join("\n")
+          : [
+              `[NOOA Context Relay Started · 0 Tokens · ${archives.length} Archives Merged${bridged.archivedSource ? " · Source Archived" : ""}]`,
+              `New Conversation: conversation://${bridged.conversationId}`,
+              `Source Session: ${conversationId.slice(0, 8)} (active context ${formatK(activeTokens)})`
+            ].join("\n");
+        return buildZeroTokenUserMarkdown(text);
+      }
+      bridgeReason = bridged?.reason || null;
     }
 
     const fallbackPath = writeExportMarkdown({
@@ -395,10 +418,14 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     const copied = copyFn(packMarkdown);
     const reason = isZh
       ? (!lsAddress || !csrfToken
-          ? "当前钩子环境未注入宿主语言服务地址或凭证"
+          ? (bridgeReason === "sidecar_bridge_timeout"
+              ? "通过 Sidecar 桥接新开对话超时"
+              : "当前钩子环境未注入宿主语言服务地址或凭证，且未检测到运行中的 NOOA Sidecar")
           : "调用宿主新开会话接口失败")
       : (!lsAddress || !csrfToken
-          ? "ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN is unavailable in hook environment"
+          ? (bridgeReason === "sidecar_bridge_timeout"
+              ? "Timed out waiting for NOOA Sidecar relay bridge"
+              : "ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN is unavailable in hook environment and NOOA Sidecar is not running")
           : "ConversationService/CreateConversation request failed");
     const lines = (isZh
       ? [
