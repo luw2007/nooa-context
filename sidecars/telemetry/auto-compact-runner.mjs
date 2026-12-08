@@ -64,7 +64,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     return { ok: true, conversationId: cid, state: nextState };
   }
 
-  async function dispatchNativeCompact({ app, conversationId, projectId = "", cfg, transcriptInfo, isManual = false }) {
+  async function dispatchNativeCompact({ app, conversationId, projectId = "", cfg, transcriptInfo, maxCount, isManual = false }) {
     const statePath = getAutoCompactStatePath(store.dbPath);
     if (!app || typeof app.sendMessage !== "function") {
       return { ok: false, error: "Native Sidecar sendMessage unavailable" };
@@ -103,7 +103,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
       if (!isManual) {
         markAutoCompactOutcome(statePath, conversationId, {
           ok: true,
-          maxCount: cfg?.autoCompactMaxCount || 3
+          maxCount
         });
       }
       onStateChanged?.();
@@ -114,7 +114,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
         markAutoCompactOutcome(statePath, conversationId, {
           ok: false,
           error: errMsg,
-          maxCount: cfg?.autoCompactMaxCount || 3
+          maxCount
         });
       }
       return { ok: false, error: errMsg };
@@ -206,6 +206,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
           projectId: item?.metadata?.projectId || "",
           cfg,
           transcriptInfo,
+          maxCount: evalRes.maxCount,
           isManual: false
         });
       }

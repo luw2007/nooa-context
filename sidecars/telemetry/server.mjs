@@ -349,6 +349,8 @@ function serializePublicConfig(cfg) {
     paused: Boolean(cfg.paused),
     autoArchiveOnRelay: Boolean(cfg.autoArchiveOnRelay),
     autoCompactEnabled: Boolean(cfg.autoCompactEnabled),
+    autoCompactMode: cfg.autoCompactMode,
+    autoCompactProfile: cfg.autoCompactProfile,
     autoCompactMinTurns: cfg.autoCompactMinTurns,
     autoCompactMaxIdleSec: cfg.autoCompactMaxIdleSec,
     autoCompactMaxCount: cfg.autoCompactMaxCount,

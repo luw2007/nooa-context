@@ -55,6 +55,49 @@ function getStrategyPresetMap() {
   };
 }
 
+// Keep in sync with lib/auto-compact.mjs for instant local previews.
+function resolveAutoCompactParams({ config = {}, effectiveTtlSec = 300 } = {}) {
+  const mode = config.autoCompactMode === "auto" ? "auto" : "manual";
+  const profile = ["aggressive", "balanced", "conservative"].includes(config.autoCompactProfile)
+    ? config.autoCompactProfile
+    : "balanced";
+  const ttlSec = Math.max(60, Number(effectiveTtlSec) || 300);
+  const ttlSafeCutoffSec = Math.max(60, Math.floor(ttlSec * 0.9));
+  const cooldown = Math.max(2, Number(config.cooldownTurns) || 8);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let minTurns, maxIdleSec, triggerRatio, maxCount;
+
+  if (mode === "auto") {
+    if (profile === "aggressive") {
+      minTurns = clamp(Math.round(cooldown * 0.5), 3, 8);
+      maxIdleSec = Math.min(ttlSafeCutoffSec, Math.max(300, Math.round(ttlSec * 0.35)));
+      triggerRatio = 0.55;
+      maxCount = 5;
+    } else if (profile === "conservative") {
+      minTurns = clamp(Math.round(cooldown * 1.2), 6, 16);
+      maxIdleSec = Math.min(ttlSafeCutoffSec, Math.max(300, Math.round(ttlSec * 0.7)));
+      triggerRatio = 0.75;
+      maxCount = 2;
+    } else {
+      minTurns = clamp(Math.round(cooldown * 0.75), 4, 12);
+      maxIdleSec = Math.min(ttlSafeCutoffSec, Math.max(300, Math.round(ttlSec * 0.5)));
+      triggerRatio = 0.65;
+      maxCount = 3;
+    }
+  } else {
+    minTurns = Math.max(1, Number(config.autoCompactMinTurns) || 6);
+    maxIdleSec = Math.max(60, Number(config.autoCompactMaxIdleSec) || 1800);
+    triggerRatio = 0.65;
+    maxCount = Math.max(1, Number(config.autoCompactMaxCount) || 3);
+  }
+
+  const coldCutoffSec = Math.min(maxIdleSec, ttlSafeCutoffSec);
+  const triggerIdleSec = coldCutoffSec <= 150
+    ? Math.max(30, Math.floor(coldCutoffSec * 0.5))
+    : Math.max(120, Math.min(coldCutoffSec - 30, Math.floor(coldCutoffSec * triggerRatio)));
+  return { mode, profile, minTurns, maxIdleSec, maxCount, triggerRatio, ttlSafeCutoffSec, coldCutoffSec, triggerIdleSec };
+}
+
 function resolveDefaultCfgScope() {
   const hasSessionOverride = Boolean(state.session?.nooa?.config?.hasSessionOverride);
   if (!state.conversationId) return "global";
@@ -102,6 +145,8 @@ function applyOptimisticPatch(target, patch) {
       cacheHitWatermarkPct: 90,
       autoArchiveOnRelay: false,
       autoCompactEnabled: false,
+      autoCompactMode: "auto",
+      autoCompactProfile: "balanced",
       autoCompactMinTurns: 6,
       autoCompactMaxIdleSec: 1800,
       autoCompactMaxCount: 3
@@ -298,9 +343,6 @@ function renderSettingsModal() {
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
   const curAutoArchiveOnRelay = Boolean(state.globalConfig?.autoArchiveOnRelay ?? sessionCfgObj.autoArchiveOnRelay);
   const curAutoCompactEnabled = Boolean(cfgObj.autoCompactEnabled);
-  const curAutoMinTurns = Math.max(1, Number(cfgObj.autoCompactMinTurns ?? 6) || 6);
-  const curAutoMaxIdleMin = Math.max(1, Math.round((Number(cfgObj.autoCompactMaxIdleSec ?? 1800) || 1800) / 60));
-  const curAutoMaxCount = Math.max(1, Number(cfgObj.autoCompactMaxCount ?? 3) || 3);
   const curTtlMode = cfgObj.ttlMode ?? thresholds.ttlMode ?? "auto";
   const curTtl = cfgObj.ttlSeconds ?? 300;
   const ttlMeta = state.session?.summary?.ttl || thresholds.ttlMeta || null;
@@ -315,9 +357,20 @@ function renderSettingsModal() {
       )
     : t("自动从历史估算或手动固定云端缓存 TTL", "Auto-estimated from history or fixed manual cache TTL");
 
-  const acInfo = state.session?.nooa?.autoCompact || null;
-  const acChip = activeCfgScope === "session" && acInfo
-    ? `${fmtTtlShort(acInfo.triggerIdleSec)}–${fmtTtlShort(acInfo.coldCutoffSec)}`
+  const acParams = resolveAutoCompactParams({
+    config: { ...cfgObj, cooldownTurns: curCooldown, autoCompactMode: cfgObj.autoCompactMode ?? "auto" },
+    effectiveTtlSec: curTtlMode === "manual" ? curTtl : liveTtlSec
+  });
+  const curAutoCompactMode = acParams.mode;
+  const curAutoCompactProfile = acParams.profile;
+  const curAutoMinTurns = acParams.minTurns;
+  const curAutoMaxIdleMin = curAutoCompactMode === "auto"
+    ? Number((acParams.maxIdleSec / 60).toFixed(2))
+    : Math.max(1, Math.round(acParams.maxIdleSec / 60));
+  const curAutoMaxCount = acParams.maxCount;
+  const acInputsDisabled = curAutoCompactMode === "auto" ? "disabled" : "";
+  const acChip = curAutoCompactEnabled
+    ? `${fmtTtlShort(acParams.triggerIdleSec)}–${fmtTtlShort(acParams.coldCutoffSec)}`
     : "";
   const acTip = t(
     "仅热窗内自动发送 /compact；超时判冷绝不激活，达上限自动熔断",
@@ -427,18 +480,35 @@ function renderSettingsModal() {
         <button type="button" id="cfg-auto-compact-btn" class="settings-switch" role="switch" aria-checked="${curAutoCompactEnabled}" title="${esc(acTip)}"></button>
       </div>
       ${curAutoCompactEnabled ? `
+        <div class="settings-row">
+          <span class="settings-row-label"><span>${t("参数模式", "Mode")}</span></span>
+          <div class="settings-seg">
+            <button type="button" data-ac-mode="auto" aria-pressed="${curAutoCompactMode === "auto"}" class="${curAutoCompactMode === "auto" ? "active" : ""}">${t("自动计算", "Auto")}</button>
+            <button type="button" data-ac-mode="manual" aria-pressed="${curAutoCompactMode === "manual"}" class="${curAutoCompactMode === "manual" ? "active" : ""}">${t("自定义", "Manual")}</button>
+          </div>
+        </div>
+        ${curAutoCompactMode === "auto" ? `
+          <div class="settings-row">
+            <span class="settings-row-label"><span>${t("计算档位", "Profile")}</span></span>
+            <div class="settings-seg">
+              <button type="button" data-ac-profile="aggressive" aria-pressed="${curAutoCompactProfile === "aggressive"}" class="${curAutoCompactProfile === "aggressive" ? "active" : ""}">${t("激进", "Aggressive")}</button>
+              <button type="button" data-ac-profile="balanced" aria-pressed="${curAutoCompactProfile === "balanced"}" class="${curAutoCompactProfile === "balanced" ? "active" : ""}">${t("默认", "Default")}</button>
+              <button type="button" data-ac-profile="conservative" aria-pressed="${curAutoCompactProfile === "conservative"}" class="${curAutoCompactProfile === "conservative" ? "active" : ""}">${t("保守", "Conservative")}</button>
+            </div>
+          </div>
+        ` : ""}
         <div class="fine-grid">
           <div class="fine-field">
             <label for="cfg-ac-min-turns">${t("最小轮数", "Min Turns")}</label>
-            <input id="cfg-ac-min-turns" data-cfg-num="autoCompactMinTurns" data-min="1" data-max="100" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" />
+            <input id="cfg-ac-min-turns" data-cfg-num="autoCompactMinTurns" data-min="1" data-max="100" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" ${acInputsDisabled} />
           </div>
           <div class="fine-field">
             <label for="cfg-ac-max-idle-min">${t("最大闲置 (分)", "Max Idle (min)")}</label>
-            <input id="cfg-ac-max-idle-min" data-cfg-min="autoCompactMaxIdleSec" data-min="1" data-max="1440" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" />
+            <input id="cfg-ac-max-idle-min" data-cfg-min="autoCompactMaxIdleSec" data-min="1" data-max="1440" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" ${acInputsDisabled} />
           </div>
           <div class="fine-field">
             <label for="cfg-ac-max-count">${t("上限次数", "Max Count")}</label>
-            <input id="cfg-ac-max-count" data-cfg-num="autoCompactMaxCount" data-min="1" data-max="20" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" />
+            <input id="cfg-ac-max-count" data-cfg-num="autoCompactMaxCount" data-min="1" data-max="20" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" ${acInputsDisabled} />
           </div>
         </div>
       ` : ""}
@@ -537,6 +607,20 @@ function renderSettingsModal() {
     });
   });
 
+  // Auto-compact mode & profile (instant optimistic save)
+  bodyEl.querySelectorAll("[data-ac-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-ac-mode");
+      if (mode !== curAutoCompactMode) saveNooaConfigPatch({ autoCompactMode: mode }, false);
+    });
+  });
+  bodyEl.querySelectorAll("[data-ac-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const profile = btn.getAttribute("data-ac-profile");
+      if (profile !== curAutoCompactProfile) saveNooaConfigPatch({ autoCompactProfile: profile }, false);
+    });
+  });
+
   // Progressive disclosure toggle for fine thresholds
   const fineToggleBtn = document.getElementById("settings-fine-toggle");
   if (fineToggleBtn) {
@@ -568,6 +652,7 @@ function renderSettingsModal() {
 
   // Numeric inputs (debounced on input, immediate on change)
   const bindNumericInput = (input, parseVal) => {
+    if (input.disabled) return;
     const key = input.id;
     const emit = (delay) => {
       const patch = parseVal(Number(input.value));
