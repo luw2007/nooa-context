@@ -31,6 +31,7 @@ const UI_ASSETS = Object.freeze({
   "/ui/chart.js": { file: "ui/chart.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/modal-and-list.js": { file: "ui/modal-and-list.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/request-panel.js": { file: "ui/request-panel.js", contentType: "application/javascript; charset=utf-8" },
+  "/ui/global-view.js": { file: "ui/global-view.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/global-and-app.js": { file: "ui/global-and-app.js", contentType: "application/javascript; charset=utf-8" }
 });
 const store = new NooaContextStore();

@@ -18,6 +18,7 @@ import {
   resetAutoCompactSessionState,
   resolveAutoCompactParams
 } from "../lib/auto-compact.mjs";
+import { evaluateAutoCompactFeedback } from "../lib/auto-compact-feedback.mjs";
 import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
 
 function makeTempDir(prefix = "nooa-ac-test-") {
@@ -340,7 +341,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(saved.autoCompactMode, "manual");
     assert.equal(saved.autoCompactProfile, "aggressive");
 
-    // 5m TTL (300s): ttlSafeCutoff=270s; profiles differentiate triggerIdleSec, minTurns, maxCount
+    // 5m TTL (300s): balanced & conservative skip short TTL (<600s / <900s); aggressive allows 5m
     const agg5m = resolveAutoCompactParams({
       config: { autoCompactMode: "auto", autoCompactProfile: "aggressive", cooldownTurns: 8 },
       effectiveTtlSec: 300
@@ -353,15 +354,28 @@ describe("auto-compact thermal & loop-guard engine", () => {
       config: { autoCompactMode: "auto", autoCompactProfile: "conservative", cooldownTurns: 8 },
       effectiveTtlSec: 300
     });
-    assert.equal(agg5m.minTurns, 4);
-    assert.equal(agg5m.maxCount, 5);
-    assert.equal(bal5m.minTurns, 6);
+    assert.equal(agg5m.minTurns, 8);
+    assert.equal(agg5m.maxCount, 4);
+    assert.equal(agg5m.shortTtlSkipped, false);
+    assert.equal(bal5m.minTurns, 12);
     assert.equal(bal5m.maxCount, 3);
-    assert.equal(con5m.minTurns, 10);
+    assert.equal(bal5m.shortTtlSkipped, true);
+    assert.equal(con5m.minTurns, 18);
     assert.equal(con5m.maxCount, 2);
-    assert.ok(agg5m.triggerIdleSec < bal5m.triggerIdleSec && bal5m.triggerIdleSec < con5m.triggerIdleSec);
+    assert.equal(con5m.shortTtlSkipped, true);
 
-    // 1h TTL (3600s): maxIdleSec scales per profile (21m / 30m / 42m)
+    // evaluateAutoCompactCandidate blocks short TTL under balanced auto profile
+    const shortTtlEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-short-ttl",
+      runState: "RUN_STATE_IDLE",
+      transcriptInfo: { found: true, lastTurn: { activeTokens: 300000, cacheReadTokens: 280000, createdAt: new Date().toISOString() }, turnsSinceLastCompact: 20, lastHumanStepIndex: 5 },
+      config: { autoCompactEnabled: true, autoCompactMode: "auto", autoCompactProfile: "balanced", minActiveTokens: 250000 },
+      effectiveTtlSec: 300
+    });
+    assert.equal(shortTtlEval.state, "ineligible");
+    assert.equal(shortTtlEval.reason, "short_ttl_skip");
+
+    // 1h TTL (3600s): maxIdleSec scales per profile (27m / 36m / 42m) and triggerIdleSec is monotonic
     const agg1h = resolveAutoCompactParams({
       config: { autoCompactMode: "auto", autoCompactProfile: "aggressive", cooldownTurns: 8 },
       effectiveTtlSec: 3600
@@ -374,9 +388,10 @@ describe("auto-compact thermal & loop-guard engine", () => {
       config: { autoCompactMode: "auto", autoCompactProfile: "conservative", cooldownTurns: 8 },
       effectiveTtlSec: 3600
     });
-    assert.equal(agg1h.maxIdleSec, 1260);
-    assert.equal(bal1h.maxIdleSec, 1800);
+    assert.equal(agg1h.maxIdleSec, 1620);
+    assert.equal(bal1h.maxIdleSec, 2160);
     assert.equal(con1h.maxIdleSec, 2520);
+    assert.ok(agg1h.triggerIdleSec < bal1h.triggerIdleSec && bal1h.triggerIdleSec < con1h.triggerIdleSec);
 
     // Manual mode respects explicit thresholds
     const manual = resolveAutoCompactParams({
@@ -394,5 +409,49 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(manual.maxCount, 4);
 
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("evaluates closed-loop compaction feedback verdicts (premature, cold, low_roi, healthy)", () => {
+    const tooAgg = evaluateAutoCompactFeedback({
+      currentProfile: "aggressive",
+      sessionFeedbacks: [{
+        missedColdBreaks: 0,
+        compactions: [
+          { hasUsage: true, uncachedTokens: 20000, cacheReadTokens: 280000, outputTokens: 1000, postCompactGapSec: 60, isPremature: true, reductionPct: 65 },
+          { hasUsage: true, uncachedTokens: 20000, cacheReadTokens: 280000, outputTokens: 1000, postCompactGapSec: 90, isPremature: true, reductionPct: 60 },
+          { hasUsage: true, uncachedTokens: 20000, cacheReadTokens: 280000, outputTokens: 1000, postCompactGapSec: 900, isPremature: false, reductionPct: 55 }
+        ]
+      }]
+    });
+    assert.equal(tooAgg.status, "too_aggressive");
+    assert.equal(tooAgg.suggestedProfile, "balanced");
+
+    const tooLate = evaluateAutoCompactFeedback({
+      currentProfile: "conservative",
+      sessionFeedbacks: [{
+        missedColdBreaks: 1,
+        compactions: [
+          { hasUsage: true, uncachedTokens: 300000, cacheReadTokens: 0, outputTokens: 2000, postCompactGapSec: 1200, isPremature: false, reductionPct: 70 },
+          { hasUsage: true, uncachedTokens: 250000, cacheReadTokens: 50000, outputTokens: 2000, postCompactGapSec: 1200, isPremature: false, reductionPct: 60 },
+          { hasUsage: true, uncachedTokens: 200000, cacheReadTokens: 100000, outputTokens: 2000, postCompactGapSec: 1200, isPremature: false, reductionPct: 60 }
+        ]
+      }]
+    });
+    assert.equal(tooLate.status, "too_late");
+    assert.equal(tooLate.suggestedProfile, "balanced");
+
+    const healthy = evaluateAutoCompactFeedback({
+      currentProfile: "balanced",
+      sessionFeedbacks: [{
+        missedColdBreaks: 1,
+        compactions: [
+          { hasUsage: true, uncachedTokens: 20000, cacheReadTokens: 280000, outputTokens: 1500, postCompactGapSec: 1800, isPremature: false, reductionPct: 65 },
+          { hasUsage: true, uncachedTokens: 25000, cacheReadTokens: 275000, outputTokens: 1500, postCompactGapSec: 1200, isPremature: false, reductionPct: 60 },
+          { hasUsage: true, uncachedTokens: 30000, cacheReadTokens: 270000, outputTokens: 1500, postCompactGapSec: 900, isPremature: false, reductionPct: 58 }
+        ]
+      }]
+    });
+    assert.equal(healthy.status, "healthy");
+    assert.equal(healthy.suggestedProfile, "balanced");
   });
 });
