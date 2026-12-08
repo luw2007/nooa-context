@@ -15,7 +15,8 @@ import {
   markAutoCompactAttempt,
   markAutoCompactOutcome,
   persistCircuitEvaluation,
-  resetAutoCompactSessionState
+  resetAutoCompactSessionState,
+  resolveAutoCompactParams
 } from "../lib/auto-compact.mjs";
 import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
 
@@ -321,6 +322,76 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>normal message</USER_REQUEST>"), false);
     assert.ok(buildAutoCompactMessage([{ tag: "m1" }], "zh").startsWith("[/compact](slashCommand;compact)"));
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("derives real-time auto-compact parameters by TTL and profile while supporting manual override", () => {
+    const dir = makeTempDir();
+    const dbPath = path.join(dir, "nooa-context.db");
+    const cfg0 = loadNooaConfig({ dbPath });
+    assert.equal(cfg0.autoCompactMode, "auto");
+    assert.equal(cfg0.autoCompactProfile, "balanced");
+
+    const saved = saveNooaConfig(
+      { autoCompactMode: "manual", autoCompactProfile: "aggressive" },
+      { dbPath }
+    );
+    assert.equal(saved.autoCompactMode, "manual");
+    assert.equal(saved.autoCompactProfile, "aggressive");
+
+    // 5m TTL (300s): ttlSafeCutoff=270s; profiles differentiate triggerIdleSec, minTurns, maxCount
+    const agg5m = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "aggressive", cooldownTurns: 8 },
+      effectiveTtlSec: 300
+    });
+    const bal5m = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "balanced", cooldownTurns: 8 },
+      effectiveTtlSec: 300
+    });
+    const con5m = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "conservative", cooldownTurns: 8 },
+      effectiveTtlSec: 300
+    });
+    assert.equal(agg5m.minTurns, 4);
+    assert.equal(agg5m.maxCount, 5);
+    assert.equal(bal5m.minTurns, 6);
+    assert.equal(bal5m.maxCount, 3);
+    assert.equal(con5m.minTurns, 10);
+    assert.equal(con5m.maxCount, 2);
+    assert.ok(agg5m.triggerIdleSec < bal5m.triggerIdleSec && bal5m.triggerIdleSec < con5m.triggerIdleSec);
+
+    // 1h TTL (3600s): maxIdleSec scales per profile (21m / 30m / 42m)
+    const agg1h = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "aggressive", cooldownTurns: 8 },
+      effectiveTtlSec: 3600
+    });
+    const bal1h = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "balanced", cooldownTurns: 8 },
+      effectiveTtlSec: 3600
+    });
+    const con1h = resolveAutoCompactParams({
+      config: { autoCompactMode: "auto", autoCompactProfile: "conservative", cooldownTurns: 8 },
+      effectiveTtlSec: 3600
+    });
+    assert.equal(agg1h.maxIdleSec, 1260);
+    assert.equal(bal1h.maxIdleSec, 1800);
+    assert.equal(con1h.maxIdleSec, 2520);
+
+    // Manual mode respects explicit thresholds
+    const manual = resolveAutoCompactParams({
+      config: {
+        autoCompactMode: "manual",
+        autoCompactMinTurns: 9,
+        autoCompactMaxIdleSec: 900,
+        autoCompactMaxCount: 4
+      },
+      effectiveTtlSec: 3600
+    });
+    assert.equal(manual.mode, "manual");
+    assert.equal(manual.minTurns, 9);
+    assert.equal(manual.maxIdleSec, 900);
+    assert.equal(manual.maxCount, 4);
 
     fs.rmSync(dir, { recursive: true, force: true });
   });
