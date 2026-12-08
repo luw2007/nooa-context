@@ -5,8 +5,10 @@ function renderHero() {
   const last = turns[turns.length - 1];
   const thresholds = state.session?.thresholds || {
     modelWindowTokens: 500000,
+    minActiveTokens: 250000,
     envelopeTokens: 350000,
     deltaVarTokens: 25000,
+    minColdReclaimTokens: 30000,
     ttlSeconds: 300,
     ttftCliff: 150000
   };
@@ -33,8 +35,14 @@ function renderHero() {
     unackedOverEnvelope: false
   };
 
-  const effectiveColdOpportunity =
-    liveColdByTtl && ((diag?.reclaimableTokens || 0) >= 20000 || coldTargetActive >= 60000);
+  const minActiveFloor = Number(thresholds.minActiveTokens) || 0;
+  const minColdReclaim = Number(thresholds.minColdReclaimTokens) || 0;
+  const liveActiveFloorMet = minActiveFloor <= 0 || coldTargetActive >= minActiveFloor;
+  const liveReclaimable = diag?.reclaimableTokens ?? 0;
+  const effectiveColdOpportunity = Boolean(
+    reg.isColdOpportunity ||
+    (liveColdByTtl && liveActiveFloorMet && liveReclaimable >= minColdReclaim)
+  );
   const effectiveRegimeKey = reg.unackedOverEnvelope
     ? "envelope_notice"
     : effectiveColdOpportunity

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { buildGlobalOverview } from "../lib/global-stats.mjs";
+import { buildGlobalOverview, scanSessionForGlobal } from "../lib/global-stats.mjs";
 import { NooaContextStore } from "../lib/store.mjs";
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-global-test-"));
@@ -324,5 +324,44 @@ describe("buildGlobalOverview", () => {
     } finally {
       rangeStore.close();
     }
+  });
+
+  it("tracks CHECKPOINT compaction token usage separately without polluting planner totals", () => {
+    const compPath = writeJsonl("comp-usage.jsonl", [
+      { step_index: 0, type: "USER_INPUT", content: "Long task" },
+      { step_index: 1, type: "PLANNER_RESPONSE", model: "gemini-4", input_tokens: 10000, cache_read_tokens: 90000, output_tokens: 400 },
+      {
+        step_index: 2,
+        type: "CHECKPOINT",
+        input_tokens: 514595,
+        cache_read_tokens: 0,
+        output_tokens: 4721,
+        content: "# Resuming from a compaction"
+      },
+      { step_index: 3, type: "PLANNER_RESPONSE", model: "gemini-4", input_tokens: 34000, cache_read_tokens: 0, output_tokens: 600 }
+    ]);
+
+    const scan = scanSessionForGlobal(compPath);
+    assert.equal(scan.totalUncachedInput, 44000);
+    assert.equal(scan.totalCacheRead, 90000);
+    assert.equal(scan.compactionUsage.count, 1);
+    assert.equal(scan.compactionUsage.reportedCount, 1);
+    assert.equal(scan.compactionUsage.uncachedInputTokens, 514595);
+    assert.equal(scan.compactionUsage.cacheReadTokens, 0);
+    assert.equal(scan.compactionUsage.outputTokens, 4721);
+    assert.equal(scan.compactionUsage.hitPct, 0);
+
+    store.upsertArchive({ conversationId: "comp-conv", tag: "c1", summary: "Compacted" });
+    const overview = buildGlobalOverview({
+      store,
+      conversations: [
+        { conversationId: "comp-conv", product: "antigravity", title: "Comp", updatedAt: "2026-12-08T00:00:00Z", transcriptPath: compPath }
+      ]
+    });
+    assert.equal(overview.roi.governedTotalPromptTokens, 134000);
+    assert.equal(overview.roi.compactionUsage.uncachedInputTokens, 514595);
+    assert.equal(overview.roi.compactionUsage.outputTokens, 4721);
+    assert.equal(overview.sessions[0].compactionUncachedTokens, 514595);
+    assert.equal(overview.sessions[0].compactionOutputTokens, 4721);
   });
 });

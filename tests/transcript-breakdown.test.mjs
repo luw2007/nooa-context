@@ -373,9 +373,22 @@ describe("transcript & breakdown engine", () => {
       transcriptPath: packTranscript,
       activeTokens: 20000,
       reason: "test",
-      includeGitStatus: false
+      includeGitStatus: false,
+      latestCheckpoint: {
+        id: 7,
+        goal: "Preserve ruled-out approaches on relay",
+        payload: {
+          verified_invariants: ["All 16 tests pass"],
+          ruled_out: ["Polling in loop causes wasted turns"],
+          next_action: "Run final diff audit"
+        }
+      }
     });
 
+    assert.match(md, /## Latest Saved Checkpoint \(#7\)/);
+    assert.match(md, /- Invariant: All 16 tests pass/);
+    assert.match(md, /- Ruled Out: Polling in loop causes wasted turns/);
+    assert.match(md, /- \*\*Next Action\*\*: Run final diff audit/);
     assert.match(md, /## Latest Assistant Conclusions/);
     assert.match(md, /Completed recovery pack upgrade and verified 16\/16 tests pass\./);
     assert.match(md, /## Modified Files[\s\S]*\/tmp\/demo\/edited\.mjs/);
