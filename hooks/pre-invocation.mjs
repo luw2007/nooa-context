@@ -14,7 +14,7 @@ import {
   buildSessionTelemetry
 } from "../lib/breakdown.mjs";
 import { loadNooaConfig } from "../lib/config.mjs";
-import { formatRelayTitle, resolveRelayScope } from "../lib/relay.mjs";
+import { archiveConversation, formatRelayTitle, resolveRelayScope } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
 import { resolveTranscriptPath } from "../lib/transcript.mjs";
 import { formatTtlShort } from "../lib/ttl-estimator.mjs";
@@ -71,7 +71,8 @@ export function parseNooaSlashCommand(lastUserInput) {
     text = reqMatch[1].trim();
   }
   // Normalize markdown slash-command wrapper e.g. [nooa-context](slashCommand;nooa-context) or [/nooa-context](...)
-  text = text.replace(/^\[\/?(nooa-context|nc)\]\([^)]*\)/i, "/$1").trim();
+  text = text.replace(/[\u200b-\u200d\ufeff]/g, "").trim();
+  text = text.replace(/^\[[/@]?(nooa-context|nc)\]\([^)]*\)/i, "/$1").trim();
   const cmdMatch = text.match(/^\/(?:nooa-context|nc)(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
   if (!cmdMatch) return null;
   const rawSub = cmdMatch[1].toLowerCase();
@@ -183,17 +184,24 @@ export async function handleSlashCommand(payload = {}, options = {}) {
   if (!parsed) return null;
 
   // Prevent mid-turn or post-error infinite re-entry loops:
-  // If the transcript tail is already an ERROR_MESSAGE or GENERIC tool result, or if the
-  // latest USER_INPUT matching this slash command already has subsequent steps, do not re-fire.
+  // - If the transcript tail is a GENERIC tool result, we are mid-turn; do not re-fire.
+  // - If the latest USER_INPUT matching this exact slash command already has subsequent steps
+  //   (including ERROR_MESSAGE from a prior zero-token termination), do not re-fire.
+  // - Do NOT block a distinct new slash command (e.g. /nooa-context new right after /nooa-context compact)
+  //   if transcript.jsonl still ends with the previous turn's ERROR_MESSAGE.
   if (trailingStep && trailingStep.type !== "USER_INPUT") {
-    if (trailingStep.type === "ERROR_MESSAGE" || trailingStep.type === "GENERIC") {
+    if (trailingStep.type === "GENERIC") {
       return null;
     }
-    if (lastUserInputStep && typeof lastUserInputStep.content === "string") {
-      const prevParsed = parseNooaSlashCommand(lastUserInputStep.content);
-      if (prevParsed && prevParsed.command === parsed.command && prevParsed.args === parsed.args) {
-        return null;
-      }
+    const prevParsed =
+      lastUserInputStep && typeof lastUserInputStep.content === "string"
+        ? parseNooaSlashCommand(lastUserInputStep.content)
+        : null;
+    if (prevParsed && prevParsed.command === parsed.command && prevParsed.args === parsed.args) {
+      return null;
+    }
+    if (trailingStep.type === "ERROR_MESSAGE" && !(typeof payload.lastUserInput === "string" && payload.lastUserInput.trim())) {
+      return null;
     }
   }
 
@@ -344,6 +352,10 @@ export async function handleSlashCommand(payload = {}, options = {}) {
           const data = await res.json();
           const newId = data?.conversation?.id || null;
           if (newId) {
+            let sourceArchived = false;
+            if (cfg.autoArchiveOnRelay) {
+              sourceArchived = await archiveConversation(lsAddress, csrfToken, scope.resolvedConversationId || conversationId);
+            }
             try {
               store.saveCheckpoint({
                 conversationId,
@@ -359,12 +371,12 @@ export async function handleSlashCommand(payload = {}, options = {}) {
             } catch {}
             const text = isZh
               ? [
-                  `[NOOA 已新开接力对话 · 零令牌拦截 · 已合并 ${archives.length} 条归档]`,
+                  `[NOOA 已新开接力对话 · 零令牌拦截 · 已合并 ${archives.length} 条归档${sourceArchived ? " · 已归档源会话" : ""}]`,
                   `新对话：conversation://${newId}`,
                   `源会话：${conversationId.slice(0, 8)}（活跃上下文 ${formatK(activeTokens)}）`
                 ].join("\n")
               : [
-                  `[NOOA Context Relay Started · 0 Tokens · ${archives.length} Archives Merged]`,
+                  `[NOOA Context Relay Started · 0 Tokens · ${archives.length} Archives Merged${sourceArchived ? " · Source Archived" : ""}]`,
                   `New Conversation: conversation://${newId}`,
                   `Source Session: ${conversationId.slice(0, 8)} (active context ${formatK(activeTokens)})`
                 ].join("\n");

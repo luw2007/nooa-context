@@ -4,7 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { buildSessionTelemetry } from "./lib/breakdown.mjs";
 import { loadNooaConfig } from "./lib/config.mjs";
-import { extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
+import { archiveConversation, extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveTranscriptPath } from "./lib/transcript.mjs";
 import { formatTtlShort } from "./lib/ttl-estimator.mjs";
@@ -345,7 +345,7 @@ function renderCheckpointMarkdown(cid, payload, mergedArchives = []) {
   return lines.join("\n");
 }
 
-async function tryRelayConversation(markdown, sourceConversationId = null, fallbackTitle = "") {
+async function tryRelayConversation(markdown, sourceConversationId = null, fallbackTitle = "", autoArchiveOnRelay = false) {
   const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (!lsAddress || !csrfToken) {
@@ -384,7 +384,11 @@ async function tryRelayConversation(markdown, sourceConversationId = null, fallb
     }
     const data = await res.json();
     const newId = data?.conversation?.id || null;
-    return { ok: Boolean(newId), conversationId: newId };
+    let archivedSource = false;
+    if (newId && autoArchiveOnRelay) {
+      archivedSource = await archiveConversation(lsAddress, csrfToken, scope.resolvedConversationId || sourceConversationId);
+    }
+    return { ok: Boolean(newId), conversationId: newId, archivedSource };
   } catch (err) {
     return { ok: false, reason: err?.message || String(err) };
   }
@@ -429,7 +433,8 @@ async function handleCheckpoint(args) {
 
   let relayInfo = null;
   if (args.relay === true) {
-    relayInfo = await tryRelayConversation(markdown, cid, payload.goal);
+    const cfg = loadNooaConfig({ conversationId: cid });
+    relayInfo = await tryRelayConversation(markdown, cid, payload.goal, cfg.autoArchiveOnRelay);
   }
 
   const saved = store.saveCheckpoint({

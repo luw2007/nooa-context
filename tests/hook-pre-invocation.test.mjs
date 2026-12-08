@@ -466,6 +466,10 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       command: "export",
       args: ""
     });
+    assert.deepEqual(parseNooaSlashCommand("[@nooa-context](skill;nooa-context)\u200b new"), {
+      command: "new",
+      args: ""
+    });
     assert.equal(parseNooaSlashCommand("[other-skill](slashCommand;other-skill) compact"), null);
     assert.deepEqual(parseNooaSlashCommand("/nooa-context export"), { command: "export", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc new"), { command: "new", args: "" });
@@ -540,15 +544,41 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.match(exportOutZh.injectSteps[0].errorMessage.userMessage, /已复制到剪贴板/);
     assert.doesNotMatch(exportOutZh.injectSteps[0].errorMessage.userMessage, /0 Token\b/);
 
-    // 3) /nooa-context new relays via mock ConversationService at 0 tokens
+    // 3) /nooa-context new relays via mock ConversationService at 0 tokens, uses annotations.title -> "Title (1)",
+    // and respects autoArchiveOnRelay (default false, archives source only when enabled)
+    let createdReqBody = null;
+    const updateCalls = [];
     const mockLs = http.createServer((req, res) => {
-      if (req.method === "POST" && req.url === "/product.v1.ConversationService/CreateConversation") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ conversation: { id: "zero-tok-relay-42" } }));
-        return;
-      }
-      res.writeHead(404);
-      res.end();
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        if (req.method === "POST" && req.url === "/product.v1.ConversationService/GetConversation") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id: cid,
+              metadata: { projectId: "proj-1" },
+              annotations: { title: "Inkling-2-mini-rtx vs J-Space V2.5" },
+              state: { summary: "https://example.com/raw-first-prompt" }
+            })
+          );
+          return;
+        }
+        if (req.method === "POST" && req.url === "/product.v1.ConversationService/CreateConversation") {
+          createdReqBody = raw ? JSON.parse(raw) : null;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ conversation: { id: "zero-tok-relay-42" } }));
+          return;
+        }
+        if (req.method === "POST" && req.url === "/product.v1.ConversationService/UpdateConversation") {
+          updateCalls.push(raw ? JSON.parse(raw) : null);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ id: cid, annotations: { archived: true } }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
     });
     await new Promise((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
     try {
@@ -564,6 +594,50 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       );
       assert.equal(newOut.terminationBehavior, "terminate");
       assert.match(newOut.injectSteps[0].errorMessage.userMessage, /conversation:\/\/zero-tok-relay-42/);
+      assert.equal(createdReqBody?.title, "Inkling-2-mini-rtx vs J-Space V2.5 (1)");
+      assert.equal(updateCalls.length, 0);
+
+      // Enable autoArchiveOnRelay -> source conversation is archived after relay succeeds
+      saveNooaConfig({ scope: "global", autoArchiveOnRelay: true }, { dbPath: tmpDb });
+      const archivedOut = await handleSlashCommand(
+        {
+          conversationId: cid,
+          transcriptPath: tmpTranscript,
+          invocationNum: 2,
+          lastUserInput: "/nooa-context new"
+        },
+        { dbPath: tmpDb, lsAddress: `127.0.0.1:${lsPort}`, csrfToken: "csrf-ok", lang: "zh" }
+      );
+      assert.equal(archivedOut.terminationBehavior, "terminate");
+      assert.match(archivedOut.injectSteps[0].errorMessage.userMessage, /已归档源会话/);
+      assert.deepEqual(updateCalls, [{ conversationId: cid, annotations: { archived: true } }]);
+      saveNooaConfig({ scope: "global", autoArchiveOnRelay: false }, { dbPath: tmpDb });
+
+      // 3b) Distinct slash command (/nooa-context new) still intercepts when transcript tail is ERROR_MESSAGE from prior /nooa-context compact,
+      // while re-entering the same /nooa-context compact after ERROR_MESSAGE is blocked.
+      const postErrTranscript = path.join(tmpDir, "post-err-slash.jsonl");
+      fs.writeFileSync(
+        postErrTranscript,
+        [
+          { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>\n/nooa-context compact\n</USER_REQUEST>" },
+          { step_index: 1, type: "ERROR_MESSAGE", content: "" }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join("\n") + "\n",
+        "utf8"
+      );
+      const sameCmdAfterErr = await handleSlashCommand(
+        { conversationId: cid, transcriptPath: postErrTranscript, lastUserInput: "/nooa-context compact" },
+        { dbPath: tmpDb, lsAddress: `127.0.0.1:${lsPort}`, csrfToken: "csrf-ok" }
+      );
+      assert.equal(sameCmdAfterErr, null);
+
+      const newCmdAfterErr = await handleSlashCommand(
+        { conversationId: cid, transcriptPath: postErrTranscript, lastUserInput: "/nooa-context new" },
+        { dbPath: tmpDb, lsAddress: `127.0.0.1:${lsPort}`, csrfToken: "csrf-ok" }
+      );
+      assert.equal(newCmdAfterErr?.terminationBehavior, "terminate");
+      assert.match(newCmdAfterErr.injectSteps[0].errorMessage.userMessage, /conversation:\/\/zero-tok-relay-42/);
     } finally {
       mockLs.close();
     }

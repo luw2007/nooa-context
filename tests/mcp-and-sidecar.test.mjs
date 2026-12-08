@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { extractConversationIdFromPath, normalizeProjectId, resolveRelayScope } from "../lib/relay.mjs";
+import { extractConversationIdFromPath, formatRelayTitle, normalizeProjectId, resolveRelayScope } from "../lib/relay.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-e2e-test-"));
@@ -548,7 +548,14 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
-              conversations: [{ id: "ls-conv-1", title: "Mock LS Title", metadata: { createTime: "2026-12-04T00:00:00Z" } }]
+              conversations: [
+                {
+                  id: "ls-conv-1",
+                  annotations: { title: "Mock LS Title" },
+                  state: { summary: "# NOOA Context Zero-Inference Recovery Pack" },
+                  metadata: { createTime: "2026-12-04T00:00:00Z" }
+                }
+              ]
             })
           );
         }, lsDelayMs);
@@ -771,7 +778,9 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
             res.end(
               JSON.stringify({
                 id: "conv-proj",
-                metadata: { projectId: "proj-source", environmentId: "env-source" }
+                metadata: { projectId: "proj-source", environmentId: "env-source" },
+                annotations: { title: "Auth Refactor (Relay)" },
+                state: { summary: "# NOOA Context Zero-Inference Recovery Pack" }
               })
             );
             return;
@@ -802,17 +811,27 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.equal(outside.projectId, "");
       assert.equal(outside.environmentId, "");
 
-      // 2. Source has real projectId + environmentId -> inherit both
+      // 2. Source has real projectId + environmentId + annotations.title -> inherit all and ignore state.summary
       const real = await resolveRelayScope(addr, "csrf", "conv-proj");
       assert.equal(real.known, true);
       assert.equal(real.projectId, "proj-source");
       assert.equal(real.environmentId, "env-source");
+      assert.equal(real.title, "Auth Refactor (Relay)");
+      assert.equal(formatRelayTitle("Auth Refactor"), "Auth Refactor (1)");
+      assert.equal(formatRelayTitle("Auth Refactor (1)"), "Auth Refactor (2)");
+      assert.equal(formatRelayTitle(real.title), "Auth Refactor (2)");
+      assert.equal(formatRelayTitle("Auth Refactor (Relay #2)"), "Auth Refactor (3)");
 
       // 3. Default cid -> skips GetConversation("default") and uses sole RUN_STATE_RUNNING conversation
       getConvCalls = [];
       listConvsPayload = [
         { id: "conv-idle", metadata: { projectId: "proj-other" }, state: { runState: "RUN_STATE_IDLE" } },
-        { id: "conv-active", metadata: { projectId: "proj-running", environmentId: "env-r" }, state: { runState: "RUN_STATE_RUNNING" } }
+        {
+          id: "conv-active",
+          metadata: { projectId: "proj-running", environmentId: "env-r" },
+          annotations: { title: "Active Session Title" },
+          state: { runState: "RUN_STATE_RUNNING", summary: "Raw first prompt" }
+        }
       ];
       const sole = await resolveRelayScope(addr, "csrf", "default");
       assert.deepEqual(getConvCalls, []);
@@ -820,6 +839,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.equal(sole.resolvedConversationId, "conv-active");
       assert.equal(sole.projectId, "proj-running");
       assert.equal(sole.environmentId, "env-r");
+      assert.equal(sole.title, "Active Session Title");
 
       // 4. Default cid with multiple running conversations -> does not guess, falls back safely
       listConvsPayload = [

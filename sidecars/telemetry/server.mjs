@@ -13,7 +13,7 @@ import {
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
 import { buildGlobalOverview } from "../../lib/global-stats.mjs";
-import { formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
+import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
 import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
@@ -278,7 +278,7 @@ async function computeConversationsList() {
     if (!cid || seen.has(cid)) continue;
     seen.add(cid);
     const local = localById.get(cid);
-    const rawTitle = String(item?.title || item?.state?.summary || local?.title || cid.slice(0, 12)).replace(/\s+/g, " ").trim();
+    const rawTitle = String(extractConversationTitle(item) || local?.title || cid.slice(0, 12)).replace(/\s+/g, " ").trim();
     const title = rawTitle.length > 64 ? `${rawTitle.slice(0, 64)}...` : rawTitle;
     merged.push({
       conversationId: cid,
@@ -347,6 +347,7 @@ function serializePublicConfig(cfg) {
     cooldownTurns: cfg.cooldownTurns,
     maxRetries: cfg.maxRetries,
     paused: Boolean(cfg.paused),
+    autoArchiveOnRelay: Boolean(cfg.autoArchiveOnRelay),
     autoCompactEnabled: Boolean(cfg.autoCompactEnabled),
     autoCompactMinTurns: cfg.autoCompactMinTurns,
     autoCompactMaxIdleSec: cfg.autoCompactMaxIdleSec,
@@ -503,7 +504,15 @@ async function handleRelay(body = {}, hostConversationId = null) {
     }
     const data = await res.json();
     const newId = data?.conversation?.id || null;
+    let archivedSource = false;
     if (newId) {
+      const cfg = loadNooaConfig({ conversationId });
+      if (cfg.autoArchiveOnRelay) {
+        archivedSource = await archiveConversation(lsAddress, csrfToken, scope.resolvedConversationId || conversationId);
+        if (archivedSource) {
+          conversationsCache.expiresAt = 0;
+        }
+      }
       try {
         store.saveCheckpoint({
           conversationId,
@@ -519,7 +528,7 @@ async function handleRelay(body = {}, hostConversationId = null) {
         store.recordSignalAck(conversationId, telemetry.summary.variableTokens);
       } catch {}
     }
-    return { ok: Boolean(newId), conversationId: newId, markdown: pack.markdown };
+    return { ok: Boolean(newId), conversationId: newId, archivedSource, markdown: pack.markdown };
   } catch (err) {
     return { ok: false, reason: err?.message || String(err), markdown: pack.markdown };
   }

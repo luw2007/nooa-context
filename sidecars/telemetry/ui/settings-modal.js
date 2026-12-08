@@ -51,6 +51,7 @@ async function saveNooaConfigPatch(patch, closeAfter = false) {
     }
     state.pendingTtlMode = null;
     state.pendingTtlSec = null;
+    state.pendingAutoArchiveOnRelay = null;
     state.pendingAutoCompactEnabled = null;
     if (payload.clearSessionOverride) {
       state.cfgScope = "global";
@@ -83,6 +84,7 @@ async function openSettingsModal() {
   state.settingsOpen = true;
   state.pendingTtlMode = null;
   state.pendingTtlSec = null;
+  state.pendingAutoArchiveOnRelay = null;
   state.pendingAutoCompactEnabled = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (!state.session?.nooa?.config && !state.globalConfig) {
@@ -99,6 +101,7 @@ function closeSettingsModal() {
   state.settingsOpen = false;
   state.pendingTtlMode = null;
   state.pendingTtlSec = null;
+  state.pendingAutoArchiveOnRelay = null;
   state.pendingAutoCompactEnabled = null;
   const backdrop = document.getElementById("settings-modal-backdrop");
   if (backdrop) backdrop.classList.add("hidden");
@@ -128,6 +131,7 @@ function renderSettingsModal() {
   const curColdTok = cfgObj.minColdReclaimTokens ?? thresholds.minColdReclaimTokens ?? 30000;
   const curCooldown = cfgObj.cooldownTurns ?? thresholds.cooldownTurns ?? 8;
   const curHitWatermark = Math.max(1, Math.min(100, Number(cfgObj.cacheHitWatermarkPct ?? thresholds.cacheHitWatermarkPct ?? 90) || 90));
+  const curAutoArchiveOnRelay = state.pendingAutoArchiveOnRelay ?? Boolean(cfgObj.autoArchiveOnRelay);
   const curAutoCompactEnabled = state.pendingAutoCompactEnabled ?? Boolean(cfgObj.autoCompactEnabled);
   const curAutoMinTurns = Math.max(1, Number(cfgObj.autoCompactMinTurns ?? 6) || 6);
   const curAutoMaxIdleMin = Math.max(1, Math.round((Number(cfgObj.autoCompactMaxIdleSec ?? 1800) || 1800) / 60));
@@ -191,6 +195,13 @@ function renderSettingsModal() {
           <span class="settings-row-hint">${hasConv ? t("暂停当前会话的上下文水位提醒", "Pause context signals for this session") : t("仅在会话视图可用", "Available in session view")}</span>
         </div>
         <button type="button" id="settings-pause-btn" class="env-preset-btn" ${hasConv ? "" : "disabled"} style="${isPaused ? "border-color:var(--nc-amber);color:var(--nc-amber);" : ""}">${isPaused ? t("已静音 · 恢复", "Paused · Resume") : t("正常 · 静音", "Active · Mute")}</button>
+      </div>
+      <div class="settings-row">
+        <div class="settings-row-label">
+          <span>${t("接力后自动归档原会话", "Auto-Archive Source on Relay")}</span>
+          <span class="settings-row-hint">${t("新开接力会话成功后自动归档旧会话，避免侧边栏混淆（默认关闭）", "Automatically archive the source conversation after relay succeeds (default off)")}</span>
+        </div>
+        <button type="button" id="cfg-auto-archive-relay-btn" class="env-preset-btn" style="${curAutoArchiveOnRelay ? "border-color:var(--nc-green);color:var(--nc-green);" : ""}">${curAutoArchiveOnRelay ? t("已开启 · 关闭", "Enabled · Turn Off") : t("已关闭 · 开启", "Off · Enable")}</button>
       </div>
       <div class="settings-row">
         <div class="settings-row-label">
@@ -360,6 +371,13 @@ function renderSettingsModal() {
       renderSettingsModal();
     });
   });
+  const autoArchiveBtn = document.getElementById("cfg-auto-archive-relay-btn");
+  if (autoArchiveBtn) {
+    autoArchiveBtn.addEventListener("click", () => {
+      state.pendingAutoArchiveOnRelay = !curAutoArchiveOnRelay;
+      renderSettingsModal();
+    });
+  }
   const autoCompactBtn = document.getElementById("cfg-auto-compact-btn");
   if (autoCompactBtn) {
     autoCompactBtn.addEventListener("click", () => {
@@ -389,6 +407,7 @@ function renderSettingsModal() {
         minColdReclaimTokens: readK("cfg-cold-k", 0),
         cacheHitWatermarkPct: Number.isFinite(wm) ? Math.max(1, Math.min(100, Math.round(wm))) : undefined,
         cooldownTurns: Number.isFinite(cd) ? Math.max(2, Math.min(30, Math.round(cd))) : undefined,
+        autoArchiveOnRelay: curAutoArchiveOnRelay,
         autoCompactEnabled: curAutoCompactEnabled,
         autoCompactMinTurns: Number.isFinite(acMinTurns) ? Math.max(1, Math.min(100, Math.round(acMinTurns))) : undefined,
         autoCompactMaxIdleSec: Number.isFinite(acMaxIdleMin) ? Math.max(60, Math.min(86400, Math.round(acMaxIdleMin * 60))) : undefined,
