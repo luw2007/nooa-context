@@ -4,11 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  getAutoCompactStatePath,
-  getSessionAutoCompactState,
-  loadAutoCompactState
-} from "../lib/auto-compact.mjs";
-import {
   buildRecoveryPackMarkdown,
   buildRequestBreakdown,
   buildSessionTelemetry
@@ -551,43 +546,6 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
 
     const lastTurn = telemetry.turns[telemetry.turns.length - 1];
     const currentTurnCount = telemetry.summary.totalTurns;
-
-    // Strong human-intervention alert when auto-compact circuit breaker is open (emitted once per open event)
-    const acStatePath = getAutoCompactStatePath(dbPath);
-    const acSessionState = getSessionAutoCompactState(loadAutoCompactState(acStatePath), conversationId);
-    if (acSessionState.circuitOpen) {
-      const circuitSig = `ac_circuit:${acSessionState.circuitReason || "open"}:${acSessionState.circuitOpenedAt || "1"}`;
-      if (signalState.lastSignalSignature !== circuitSig) {
-        const reasonDesc =
-          acSessionState.circuitReason === "max_count"
-            ? `auto-compact reached max limit (${acSessionState.totalAutoCount}/${cfg.autoCompactMaxCount})`
-            : acSessionState.circuitReason === "low_reduction"
-              ? "previous auto-compact achieved <20% token reduction (context saturated)"
-              : `auto-compact failed ${acSessionState.consecutiveFailures} times consecutively`;
-        store.recordSignalSent({
-          conversationId,
-          kind: "auto_compact_circuit",
-          signature: circuitSig,
-          turnIndex: currentTurnCount,
-          isRetry: false,
-          recoveryPackPath: null
-        });
-        return {
-          injectSteps: [
-            {
-              systemMessage: {
-                systemMessage: [
-                  `<nooa_context_signal kind="auto_compact_circuit">`,
-                  `Auto-compact circuit breaker is OPEN for this session: ${reasonDesc}.`,
-                  `Please inform the user to review manually: either start a clean relay via /nooa-context new (or nooa_checkpoint with relay: true) or reset the circuit breaker in the NOOA Context sidecar.`,
-                  `</nooa_context_signal>`
-                ].join("\n")
-              }
-            }
-          ]
-        };
-      }
-    }
     const incomingTrack = telemetry.summary.sessionMode === "orchestrator" ? telemetry.summary.incomingTrack : null;
     const evalActiveTokens = incomingTrack?.activeTokens ?? telemetry.summary.activeContextTokens;
     const evalVariableTokens = incomingTrack ? Math.max(0, evalActiveTokens - (incomingTrack.staticPrefixTokens ?? telemetry.summary.staticPrefixTokens)) : telemetry.summary.variableTokens;

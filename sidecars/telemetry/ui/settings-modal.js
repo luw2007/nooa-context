@@ -65,33 +65,29 @@ function resolveAutoCompactParams({ config = {}, effectiveTtlSec = 300 } = {}) {
   const ttlSafeCutoffSec = Math.max(60, Math.floor(ttlSec * 0.9));
   const cooldown = Math.max(2, Number(config.cooldownTurns) || 8);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  let minTurns, maxIdleSec, triggerRatio, maxCount, minTtlSec;
+  let minTurns, maxIdleSec, triggerRatio, minTtlSec;
 
   if (mode === "auto") {
     if (profile === "aggressive") {
       minTurns = clamp(Math.round(cooldown * 1.0), 8, 14);
       maxIdleSec = Math.min(ttlSafeCutoffSec, 2100, Math.max(300, Math.round(ttlSec * 0.45)));
       triggerRatio = 0.55;
-      maxCount = 4;
       minTtlSec = 300;
     } else if (profile === "conservative") {
       minTurns = clamp(Math.round(cooldown * 2.25), 14, 24);
       maxIdleSec = Math.min(ttlSafeCutoffSec, 3000, Math.max(900, Math.round(ttlSec * 0.7)));
       triggerRatio = 0.65;
-      maxCount = 2;
       minTtlSec = 900;
     } else {
       minTurns = clamp(Math.round(cooldown * 1.5), 10, 18);
       maxIdleSec = Math.min(ttlSafeCutoffSec, 2700, Math.max(600, Math.round(ttlSec * 0.6)));
       triggerRatio = 0.55;
-      maxCount = 3;
       minTtlSec = 600;
     }
   } else {
     minTurns = Math.max(1, Number(config.autoCompactMinTurns) || 6);
     maxIdleSec = Math.max(60, Number(config.autoCompactMaxIdleSec) || 1800);
     triggerRatio = 0.65;
-    maxCount = Math.max(1, Number(config.autoCompactMaxCount) || 3);
     minTtlSec = 0;
   }
 
@@ -100,7 +96,7 @@ function resolveAutoCompactParams({ config = {}, effectiveTtlSec = 300 } = {}) {
     ? Math.max(30, Math.floor(coldCutoffSec * 0.5))
     : Math.max(120, Math.min(coldCutoffSec - 30, Math.floor(coldCutoffSec * triggerRatio)));
   const shortTtlSkipped = mode === "auto" && ttlSec < minTtlSec;
-  return { mode, profile, minTurns, maxIdleSec, maxCount, triggerRatio, minTtlSec, shortTtlSkipped, ttlSafeCutoffSec, coldCutoffSec, triggerIdleSec };
+  return { mode, profile, minTurns, maxIdleSec, triggerRatio, minTtlSec, shortTtlSkipped, ttlSafeCutoffSec, coldCutoffSec, triggerIdleSec };
 }
 
 function resolveDefaultCfgScope() {
@@ -153,8 +149,7 @@ function applyOptimisticPatch(target, patch) {
       autoCompactMode: "auto",
       autoCompactProfile: "balanced",
       autoCompactMinTurns: 6,
-      autoCompactMaxIdleSec: 1800,
-      autoCompactMaxCount: 3
+      autoCompactMaxIdleSec: 1800
     });
   }
   if (patch.preset && presets[patch.preset]) {
@@ -372,7 +367,6 @@ function renderSettingsModal() {
   const curAutoMaxIdleMin = curAutoCompactMode === "auto"
     ? Number((acParams.maxIdleSec / 60).toFixed(2))
     : Math.max(1, Math.round(acParams.maxIdleSec / 60));
-  const curAutoMaxCount = acParams.maxCount;
   const acInputsDisabled = curAutoCompactMode === "auto" ? "disabled" : "";
   const acChip = curAutoCompactEnabled
     ? (acParams.shortTtlSkipped
@@ -380,8 +374,8 @@ function renderSettingsModal() {
       : `${fmtTtlShort(acParams.triggerIdleSec)}–${fmtTtlShort(acParams.coldCutoffSec)}`)
     : "";
   const acTip = t(
-    "仅热窗内自动发送 /compact；超时判冷绝不激活，达上限自动熔断",
-    "Auto-sends /compact inside warm window only; skips cold sessions; trips breaker at cap"
+    "仅在缓存未过期的热窗内提示复制 /compact 或新开对话；不自动发消息、不消耗令牌",
+    "Surfaces a warm-window hint to copy /compact or Relay before cache expires; never auto-sends messages (0 tokens)"
   );
 
   const fineOpen = Boolean(state.settingsFineOpen);
@@ -481,7 +475,7 @@ function renderSettingsModal() {
     <div class="settings-group">
       <div class="settings-row">
         <span class="settings-row-label" title="${esc(acTip)}">
-          <span>${t("热窗自动压缩", "Warm-Window Auto Compact")}</span>
+          <span>${t("热窗压缩建议", "Warm-Window Compact Hint")}</span>
           ${acChip ? `<span class="settings-chip">${esc(acChip)}</span>` : ""}
         </span>
         <button type="button" id="cfg-auto-compact-btn" class="settings-switch" role="switch" aria-checked="${curAutoCompactEnabled}" title="${esc(acTip)}"></button>
@@ -512,10 +506,6 @@ function renderSettingsModal() {
           <div class="fine-field">
             <label for="cfg-ac-max-idle-min">${t("最大闲置 (分)", "Max Idle (min)")}</label>
             <input id="cfg-ac-max-idle-min" data-cfg-min="autoCompactMaxIdleSec" data-min="1" data-max="1440" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" ${acInputsDisabled} />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-ac-max-count">${t("上限次数", "Max Count")}</label>
-            <input id="cfg-ac-max-count" data-cfg-num="autoCompactMaxCount" data-min="1" data-max="20" type="number" min="1" max="20" step="1" value="${curAutoMaxCount}" ${acInputsDisabled} />
           </div>
         </div>
       ` : ""}

@@ -5,25 +5,15 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { evaluatePreInvocation } from "../hooks/pre-invocation.mjs";
-import { buildCompactCommand } from "../lib/context-prompts.mjs";
 import {
   evaluateAutoCompactCandidate,
-  getAutoCompactStatePath,
-  getSessionAutoCompactState,
   inspectTranscriptForAutoCompact,
   isCompactCommandText,
-  loadAutoCompactState,
-  markAutoCompactAttempt,
-  markAutoCompactOutcome,
-  persistCircuitEvaluation,
-  resetAutoCompactSessionState,
   resolveAutoCompactParams
 } from "../lib/auto-compact.mjs";
 import { evaluateAutoCompactFeedback } from "../lib/auto-compact-feedback.mjs";
 import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
-import { NooaContextStore } from "../lib/store.mjs";
-import { createAutoCompactRunner, sendMessageAsUser } from "../sidecars/telemetry/auto-compact-runner.mjs";
+import { buildCompactCommand } from "../lib/context-prompts.mjs";
 
 function makeTempDir(prefix = "nooa-ac-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -86,29 +76,26 @@ function makeTranscriptLines({
   return lines.join("\n") + "\n";
 }
 
-describe("auto-compact thermal & loop-guard engine", () => {
-  it("persists and loads auto-compact config fields with safe clamping", () => {
+describe("warm-window compact hint engine", () => {
+  it("persists and loads warm-window hint config fields with safe clamping", () => {
     const dir = makeTempDir();
     const dbPath = path.join(dir, "nooa-context.db");
     const cfg0 = loadNooaConfig({ dbPath });
     assert.equal(cfg0.autoCompactEnabled, false);
     assert.equal(cfg0.autoCompactMinTurns, 6);
     assert.equal(cfg0.autoCompactMaxIdleSec, 1800);
-    assert.equal(cfg0.autoCompactMaxCount, 3);
 
     const saved = saveNooaConfig(
       {
         autoCompactEnabled: true,
         autoCompactMinTurns: 10,
-        autoCompactMaxIdleSec: 1200,
-        autoCompactMaxCount: 4
+        autoCompactMaxIdleSec: 1200
       },
       { dbPath }
     );
     assert.equal(saved.autoCompactEnabled, true);
     assert.equal(saved.autoCompactMinTurns, 10);
     assert.equal(saved.autoCompactMaxIdleSec, 1200);
-    assert.equal(saved.autoCompactMaxCount, 4);
 
     // Session override
     const sessSaved = saveNooaConfig(
@@ -122,7 +109,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("blocks cold task activation and triggers only inside the warm thermal window", () => {
+  it("blocks cold hints and surfaces warm_window readiness only inside the thermal window", () => {
     const dir = makeTempDir();
     const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
     const cfg = {
@@ -130,11 +117,10 @@ describe("auto-compact thermal & loop-guard engine", () => {
       minActiveTokens: 250000,
       autoCompactMinTurns: 6,
       autoCompactMaxIdleSec: 1800,
-      autoCompactMaxCount: 3,
       paused: false
     };
 
-    // 1. Inside warm window: TTL=1800s -> coldCutoff=1620s, triggerIdle=1053s; idle=1200s (20m)
+    // 1. Inside warm window: TTL=1800s -> coldCutoff=1620s, triggerIdle=1053s; idle=1260s (21m)
     const warmPath = path.join(dir, "warm.jsonl");
     fs.writeFileSync(
       warmPath,
@@ -158,8 +144,10 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(warmEval.eligible, true);
     assert.equal(warmEval.reason, "ready_warm_window");
     assert.ok(warmEval.warmthScore > 0 && warmEval.warmthScore < 100);
+    assert.equal(warmEval.remainingWarmSec, warmEval.coldCutoffSec - warmEval.idleSec);
+    assert.ok(warmEval.remainingWarmSec > 0);
 
-    // 2. Cold cutoff guard: idle=1700s > coldCutoffSec=1620s (even though < 1800s) -> NEVER activate
+    // 2. Cold cutoff guard: idle > coldCutoffSec=1620s (even though < 1800s) -> NEVER recommend warm compact
     const nearColdEval = evaluateAutoCompactCandidate({
       conversationId: "conv-near-cold",
       runState: "RUN_STATE_IDLE",
@@ -172,8 +160,9 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(nearColdEval.eligible, false);
     assert.equal(nearColdEval.reason, "ttl_cold_cutoff");
     assert.equal(nearColdEval.warmthScore, 0);
+    assert.equal(nearColdEval.remainingWarmSec, 0);
 
-    // 3. Exceeds maxIdleSec guard: TTL=3600s, maxIdle=1800s, idle=2000s -> cold (exceeds_max_idle)
+    // 3. Exceeds maxIdleSec guard: TTL=3600s, maxIdle=1800s, idle>1800s -> cold (exceeds_max_idle)
     const overMaxEval = evaluateAutoCompactCandidate({
       conversationId: "conv-over-max",
       runState: "RUN_STATE_IDLE",
@@ -186,7 +175,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(overMaxEval.eligible, false);
     assert.equal(overMaxEval.reason, "exceeds_max_idle");
 
-    // 4. Active grace guard: idle=300s < triggerIdle=1053s -> active
+    // 4. Active grace guard: idle=360s < triggerIdle=1053s -> active
     const graceEval = evaluateAutoCompactCandidate({
       conversationId: "conv-grace",
       runState: "RUN_STATE_IDLE",
@@ -236,94 +225,31 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(uncachedEval.state, "cold");
     assert.equal(uncachedEval.reason, "cache_not_warm");
 
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("prevents infinite loops via human-input fingerprint, max count, failures, and low reduction", () => {
-    const dir = makeTempDir();
-    const dbPath = path.join(dir, "nooa-context.db");
-    const statePath = getAutoCompactStatePath(dbPath);
-    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
-    const cfg = {
-      autoCompactEnabled: true,
-      minActiveTokens: 250000,
-      autoCompactMinTurns: 6,
-      autoCompactMaxIdleSec: 1800,
-      autoCompactMaxCount: 2,
-      paused: false
-    };
-
-    const tPath = path.join(dir, "loop.jsonl");
+    // 7. Trailing CHECKPOINT or compact command -> already_compacted
+    const compactedPath = path.join(dir, "compacted.jsonl");
     fs.writeFileSync(
-      tPath,
+      compactedPath,
       makeTranscriptLines({
         turns: 8,
-        activeTokens: 300000,
-        cacheReadTokens: 280000,
-        lastCreatedAtIso: new Date(nowMs - 1200_000 - 10_000).toISOString()
+        activeTokens: 280000,
+        cacheReadTokens: 260000,
+        lastCreatedAtIso: new Date(nowMs - 1200_000 - 10_000).toISOString(),
+        trailingCheckpoint: true
       })
     );
-    const info = inspectTranscriptForAutoCompact(tPath, { ttlMs: 1800_000 });
-
-    // Record attempt + success #1
-    markAutoCompactAttempt(statePath, "conv-loop", {
-      lastHumanStepIndex: info.lastHumanStepIndex,
-      lastCompactStepIndex: info.lastTurn.stepIndex,
-      activeTokensBefore: 300000
-    });
-    markAutoCompactOutcome(statePath, "conv-loop", { ok: true, maxCount: 2 });
-
-    // Without new human input, must stay waiting_human (anti-loop!)
-    const s1 = getSessionAutoCompactState(loadAutoCompactState(statePath), "conv-loop");
-    const evalNoHuman = evaluateAutoCompactCandidate({
-      conversationId: "conv-loop",
+    const compactedEval = evaluateAutoCompactCandidate({
+      conversationId: "conv-compacted",
       runState: "RUN_STATE_IDLE",
-      transcriptInfo: info,
+      transcriptInfo: inspectTranscriptForAutoCompact(compactedPath, { ttlMs: 1800_000 }),
       config: cfg,
       effectiveTtlSec: 1800,
-      sessionState: s1,
       nowMs
     });
-    assert.equal(evalNoHuman.state, "waiting_human");
-    assert.equal(evalNoHuman.eligible, false);
-    assert.equal(evalNoHuman.reason, "no_new_human_input");
+    assert.equal(compactedEval.state, "compacted");
+    assert.equal(compactedEval.eligible, false);
+    assert.equal(compactedEval.reason, "already_compacted");
 
-    // Low reduction (<20%): after compact still 270k vs 300k before -> opens circuit!
-    const lowRedEval = evaluateAutoCompactCandidate({
-      conversationId: "conv-loop",
-      runState: "RUN_STATE_IDLE",
-      transcriptInfo: {
-        ...info,
-        lastHumanStepIndex: info.lastHumanStepIndex + 2,
-        lastTurn: { ...info.lastTurn, stepIndex: info.lastTurn.stepIndex + 4, activeTokens: 270000 }
-      },
-      config: cfg,
-      effectiveTtlSec: 1800,
-      sessionState: s1,
-      nowMs
-    });
-    assert.equal(lowRedEval.state, "circuit_open");
-    assert.equal(lowRedEval.shouldOpenCircuit, "low_reduction");
-    persistCircuitEvaluation(statePath, "conv-loop", lowRedEval);
-
-    // PreInvocation hook emits auto_compact_circuit once and does not spam
-    const hookOut1 = evaluatePreInvocation({ conversationId: "conv-loop", transcriptPath: tPath }, { dbPath });
-    assert.ok(hookOut1.injectSteps?.[0]?.systemMessage?.systemMessage?.includes('kind="auto_compact_circuit"'));
-    const hookOut2 = evaluatePreInvocation({ conversationId: "conv-loop", transcriptPath: tPath }, { dbPath });
-    assert.deepEqual(hookOut2, {});
-
-    // Manual reset clears circuit
-    const resetState = resetAutoCompactSessionState(statePath, "conv-loop");
-    assert.equal(resetState.circuitOpen, false);
-    assert.equal(resetState.totalAutoCount, 0);
-
-    // Consecutive failures (2x) trip circuit
-    markAutoCompactOutcome(statePath, "conv-fail", { ok: false, error: "timeout", maxCount: 3 });
-    const after1 = markAutoCompactOutcome(statePath, "conv-fail", { ok: false, error: "timeout", maxCount: 3 });
-    assert.equal(after1.circuitOpen, true);
-    assert.equal(after1.circuitReason, "consecutive_failures");
-
-    // Compact command recognition & message builder
+    // 8. Compact command recognition & message builder (always pill format for clipboard paste)
     assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>[compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>[@compact](slashCommand;compact)</USER_REQUEST>"), true);
@@ -351,10 +277,9 @@ describe("auto-compact thermal & loop-guard engine", () => {
       archives: null,
       checkpointId: 0,
       transcriptPath: "/tmp/only-transcript.jsonl",
-      lang: "en",
-      format: "plain"
+      lang: "en"
     });
-    assert.ok(enTranscriptOnly.startsWith("/compact "));
+    assert.ok(enTranscriptOnly.startsWith("[/compact](slashCommand;compact) "));
     assert.match(enTranscriptOnly, /"transcript":"\/tmp\/only-transcript\.jsonl"/);
     assert.doesNotMatch(enTranscriptOnly, /"checkpoint"/);
     assert.match(enTranscriptOnly, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
@@ -363,7 +288,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("derives real-time auto-compact parameters by TTL and profile while supporting manual override", () => {
+  it("derives real-time warm-window parameters by TTL and profile while supporting manual override", () => {
     const dir = makeTempDir();
     const dbPath = path.join(dir, "nooa-context.db");
     const cfg0 = loadNooaConfig({ dbPath });
@@ -391,13 +316,10 @@ describe("auto-compact thermal & loop-guard engine", () => {
       effectiveTtlSec: 300
     });
     assert.equal(agg5m.minTurns, 8);
-    assert.equal(agg5m.maxCount, 4);
     assert.equal(agg5m.shortTtlSkipped, false);
     assert.equal(bal5m.minTurns, 12);
-    assert.equal(bal5m.maxCount, 3);
     assert.equal(bal5m.shortTtlSkipped, true);
     assert.equal(con5m.minTurns, 18);
-    assert.equal(con5m.maxCount, 2);
     assert.equal(con5m.shortTtlSkipped, true);
 
     // evaluateAutoCompactCandidate blocks short TTL under balanced auto profile
@@ -434,15 +356,13 @@ describe("auto-compact thermal & loop-guard engine", () => {
       config: {
         autoCompactMode: "manual",
         autoCompactMinTurns: 9,
-        autoCompactMaxIdleSec: 900,
-        autoCompactMaxCount: 4
+        autoCompactMaxIdleSec: 900
       },
       effectiveTtlSec: 3600
     });
     assert.equal(manual.mode, "manual");
     assert.equal(manual.minTurns, 9);
     assert.equal(manual.maxIdleSec, 900);
-    assert.equal(manual.maxCount, 4);
 
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -491,74 +411,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     assert.equal(healthy.suggestedProfile, "balanced");
   });
 
-  it("dispatches native /compact using agentapi send-message --as-user and schedules manual bridge dispatch", async () => {
-    const calls = [];
-    const mockExec = (file, args, opts) => {
-      calls.push({ file, args, envProject: opts?.env?.ANTIGRAVITY_PROJECT_ID || "" });
-      return JSON.stringify({ ok: true });
-    };
-
-    const resExe = sendMessageAsUser("conv-as-user-1", "[/compact](slashCommand;compact) test", {
-      projectId: "proj-42",
-      execFile: mockExec,
-      env: { ANTIGRAVITY_AGENTAPI_EXE: "/opt/agy/language_server" }
-    });
-    assert.deepEqual(resExe, { ok: true });
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].file, "/opt/agy/language_server");
-    assert.deepEqual(calls[0].args, ["agentapi", "send-message", "--as-user", "conv-as-user-1", "[/compact](slashCommand;compact) test"]);
-    assert.equal(calls[0].envProject, "proj-42");
-
-    sendMessageAsUser("conv-as-user-2", "/compact hi", {
-      execFile: mockExec,
-      env: { ANTIGRAVITY_APP_DATA_DIR: "/nonexistent-dir-for-test" }
-    });
-    assert.equal(calls.length, 2);
-    assert.ok(calls[1].args.includes("send-message"));
-    assert.ok(calls[1].args.includes("--as-user"));
-    assert.equal(calls[1].args[calls[1].args.length - 2], "conv-as-user-2");
-
-    // createAutoCompactRunner: handleTrigger & scheduleManualCompact invoke sendAsUser
-    const dir = makeTempDir("nooa-runner-test-");
-    const dbPath = path.join(dir, "runner.db");
-    const store = new NooaContextStore(dbPath);
-    const dispatched = [];
-    const runner = createAutoCompactRunner({
-      store,
-      fetchLsInteractiveConversations: async () => [],
-      sendAsUser: (cid, msg, opts) => {
-        dispatched.push({ cid, msg, opts });
-        return { ok: true };
-      }
-    });
-    try {
-      const immediate = await runner.handleTrigger({ conversationId: "conv-trigger-1", lang: "en" });
-      assert.equal(immediate.ok, true);
-      assert.equal(immediate.asUser, true);
-      assert.equal(dispatched.length, 1);
-      assert.equal(dispatched[0].cid, "conv-trigger-1");
-      assert.match(dispatched[0].msg, /^\/compact Output only a concise handoff/);
-
-      const scheduled = runner.scheduleManualCompact(
-        { conversationId: "conv-sched-1", message: "[/compact](slashCommand;compact) custom" },
-        null,
-        { delayMs: 30 }
-      );
-      assert.equal(scheduled.ok, true);
-      assert.equal(scheduled.dispatched, true);
-      assert.equal(scheduled.asUser, true);
-      await new Promise((r) => setTimeout(r, 80));
-      assert.equal(dispatched.length, 2);
-      assert.equal(dispatched[1].cid, "conv-sched-1");
-      assert.equal(dispatched[1].msg, "/compact custom");
-    } finally {
-      runner.stop();
-      store.close();
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("serves /api/ui-events init and long-poll timeout cleanly in standalone sidecar server", async () => {
+  it("serves /api/ui-events and no longer exposes /api/auto-compact/trigger or /reset", async () => {
     const port = await new Promise((resolve, reject) => {
       const srv = net.createServer();
       srv.unref();
@@ -594,6 +447,20 @@ describe("auto-compact thermal & loop-guard engine", () => {
       assert.deepEqual(init, { seq: 0, event: null });
       const poll = await (await fetch(`http://127.0.0.1:${port}/api/ui-events?since=0&timeoutMs=60`)).json();
       assert.deepEqual(poll, { seq: 0, event: null });
+
+      const triggerRes = await fetch(`http://127.0.0.1:${port}/api/auto-compact/trigger`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      assert.equal(triggerRes.status, 404);
+
+      const resetRes = await fetch(`http://127.0.0.1:${port}/api/auto-compact/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      assert.equal(resetRes.status, 404);
     } finally {
       child.kill();
       fs.rmSync(dir, { recursive: true, force: true });

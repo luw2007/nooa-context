@@ -35,7 +35,7 @@ Trigger the three Sidecar Hero actions directly from chat at **0 model tokens** 
 | `/nooa-context compact` | `/nc compact` | `/compact` | Copy a host `/compact` command with handoff priorities and available NOOA references |
 | `/nooa-context export` | `/nc export` | `Export` | Save and auto-copy the full LSM-merged markdown handoff pack |
 
-The slash hook, Sidecar copy button, and auto-compact runner share one set of summary instructions. Antigravity still owns compression; NOOA only supplies guidance. Relay and export are generated locally without inference: recent user quotes and recorded results point back to the transcript, while checkpoints and archives are historical evidence, not new authorization.
+The slash hook and Sidecar copy button share one set of summary instructions, and the optional Warm-Window Compact Hint surfaces timely copy/relay banners in the Sidecar without auto-sending messages. Antigravity still owns compression; NOOA only supplies guidance. Relay and export are generated locally without inference: recent user quotes and recorded results point back to the transcript, while checkpoints and archives are historical evidence, not new authorization.
 
 ## Strategy Presets & Configuration
 

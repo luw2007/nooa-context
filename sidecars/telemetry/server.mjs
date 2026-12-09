@@ -3,7 +3,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createAutoCompactRunner } from "./auto-compact-runner.mjs";
+import {
+  evaluateAutoCompactCandidate,
+  inspectTranscriptForAutoCompact
+} from "../../lib/auto-compact.mjs";
 import {
   buildCategoryItemsPage,
   buildRecoveryPackMarkdown,
@@ -17,7 +20,7 @@ import { buildGlobalOverview, normalizeGlobalRange } from "../../lib/global-stat
 import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope, startRelayBridgeWatcher } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
 import { listLocalConversations, resolveFullTranscriptPath, resolveTranscriptPath } from "../../lib/transcript.mjs";
-import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
+import { buildModelTtlIndex, formatTtlShort, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HTML_FILE = path.join(__dirname, "index.html");
@@ -36,13 +39,20 @@ const UI_ASSETS = Object.freeze({
   "/ui/global-and-app.js": { file: "ui/global-and-app.js", contentType: "application/javascript; charset=utf-8" }
 });
 const store = new NooaContextStore();
-const autoCompactRunner = createAutoCompactRunner({
-  store,
-  fetchLsInteractiveConversations: () => fetchLsInteractiveConversations(),
-  onStateChanged: () => {
-    conversationsCache.expiresAt = 0;
-  }
-});
+
+function evaluateWarmCompactHint({ conversationId, transcriptPath, cfg, telemetry, lsItem = null }) {
+  const effectiveTtlSec = Number(telemetry?.thresholds?.ttlSeconds) || Number(cfg?.ttlSeconds) || 300;
+  const transcriptInfo = inspectTranscriptForAutoCompact(transcriptPath, { ttlMs: effectiveTtlSec * 1000 });
+  return evaluateAutoCompactCandidate({
+    conversationId,
+    isSubagent: Boolean(lsItem?.isSubagent),
+    archived: Boolean(lsItem?.annotations?.archived),
+    runState: lsItem?.state?.runState || null,
+    transcriptInfo,
+    config: cfg,
+    effectiveTtlSec
+  });
+}
 
 const UI_EVENT_LONG_POLL_MS = 15_000;
 const UI_EVENT_FRESH_MS = 30_000;
@@ -251,21 +261,10 @@ function computeSessionAlert({ telemetry, signalState, autoCompact = null }) {
     reasons.push(`提醒未响应（${signalState.consecutiveUnacked} 次）`);
     reasonsEn.push(`Unacknowledged signal (${signalState.consecutiveUnacked}x)`);
   }
-  if (autoCompact?.circuitOpen) {
-    const cReasonZh =
-      autoCompact.circuitReason === "max_count"
-        ? "已达自动压缩上限，需人工介入"
-        : autoCompact.circuitReason === "low_reduction"
-          ? "自动压缩收益不足，建议新开对话"
-          : "自动压缩连续失败，已熔断";
-    const cReasonEn =
-      autoCompact.circuitReason === "max_count"
-        ? "Auto-compact limit reached (manual check)"
-        : autoCompact.circuitReason === "low_reduction"
-          ? "Low auto-compact reduction (relay advised)"
-          : "Auto-compact failures (circuit open)";
-    reasons.push(cReasonZh);
-    reasonsEn.push(cReasonEn);
+  if (autoCompact?.enabled && autoCompact?.eligible && autoCompact?.state === "warm_window") {
+    const rem = formatTtlShort(autoCompact.remainingWarmSec || 0);
+    reasons.push(`热窗建议压缩（余约 ${rem}）`);
+    reasonsEn.push(`Warm window /compact (~${rem} left)`);
   }
 
   return reasons.length > 0 ? { level: "warn", reasons, reasonsEn } : null;
@@ -293,7 +292,7 @@ function attachConversationMeta(list) {
           ttlIndex,
           dbPath: store.dbPath
         });
-        const autoCompact = autoCompactRunner.evaluateSession({
+        const autoCompact = evaluateWarmCompactHint({
           conversationId: cid,
           transcriptPath: item.transcriptPath,
           cfg,
@@ -411,7 +410,6 @@ function serializePublicConfig(cfg) {
     autoCompactProfile: cfg.autoCompactProfile,
     autoCompactMinTurns: cfg.autoCompactMinTurns,
     autoCompactMaxIdleSec: cfg.autoCompactMaxIdleSec,
-    autoCompactMaxCount: cfg.autoCompactMaxCount,
     lang: cfg.lang || null
   };
 }
@@ -435,7 +433,7 @@ function handleSession(query = {}, hostConversationId = null) {
 
   const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
   const fullTranscriptPath = telemetry.transcriptPath || resolveFullTranscriptPath(transcriptPath) || transcriptPath || null;
-  const autoCompact = autoCompactRunner.evaluateSession({
+  const autoCompact = evaluateWarmCompactHint({
     conversationId,
     transcriptPath,
     cfg,
@@ -719,9 +717,6 @@ if (isSidecarEnv) {
   app.api("/api/recovery-pack", (data) => handleRecoveryPack(data, app.config?.conversationId), "GET");
   app.api("/api/relay", (data) => handleRelay(data, app.config?.conversationId), "POST");
   app.api("/api/ui-events", (data) => handleUiEvents(data), "GET");
-  app.api("/api/auto-compact/reset", (data) => autoCompactRunner.handleReset(data, app.config?.conversationId), "POST");
-  app.api("/api/auto-compact/trigger", (data) => autoCompactRunner.handleTrigger(data, app.config?.conversationId), "POST");
-  autoCompactRunner.start(app);
   const relayBridge = startRelayBridgeWatcher({
     dbPath: store.dbPath,
     onRequest: async (req) => {
@@ -881,31 +876,6 @@ if (isSidecarEnv) {
       }
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/auto-compact/reset") {
-      if (!checkStandaloneWriteGuard(req, res, port)) return;
-      try {
-        const body = await readJsonBody(req);
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(autoCompactRunner.handleReset(body)));
-      } catch {
-        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
-      }
-      return;
-    }
-    if (req.method === "POST" && url.pathname === "/api/auto-compact/trigger") {
-      if (!checkStandaloneWriteGuard(req, res, port)) return;
-      try {
-        const body = await readJsonBody(req);
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(await autoCompactRunner.handleTrigger(body)));
-      } catch {
-        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
-      }
-      return;
-    }
-
     if (req.method === "GET" && url.pathname === "/api/ui-events") {
       const payload = await handleUiEvents(query);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
@@ -924,7 +894,6 @@ if (isSidecarEnv) {
 
 function cleanupSidecar() {
   clearUiEventWaiters();
-  autoCompactRunner.stop();
   store.close();
 }
 process.on("exit", cleanupSidecar);

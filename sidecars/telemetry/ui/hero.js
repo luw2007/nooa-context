@@ -74,16 +74,11 @@ function renderHero() {
 
   const cfgObj = nooa.config || {};
   const ac = nooa.autoCompact || null;
-  const acCircuitOpen = Boolean(ac?.circuitOpen);
-  const acCircuitReasonText = ac?.circuitReason === "max_count"
-    ? t(`已达自动压缩上限（${ac.totalAutoCount}/${ac.maxCount} 次），为防空转已熔断`, `Auto-compact cap reached (${ac.totalAutoCount}/${ac.maxCount}); circuit open to prevent loops`)
-    : ac?.circuitReason === "low_reduction"
-      ? t("上次自动压缩降幅不足 20%，上下文已难继续压缩，建议新开对话", "Last auto-compact reduced <20%; context saturated, Relay recommended")
-      : t(`自动压缩连续失败（${ac?.consecutiveFailures || 0} 次），已熔断转人工`, `Auto-compact failed repeatedly (${ac?.consecutiveFailures || 0}x); manual check required`);
-  const acStatusPill = ac?.enabled && !acCircuitOpen
-    ? (ac.state === "warm_window"
-      ? `<span class="switch-badge" style="border-color:rgba(245,158,11,0.5);color:var(--nc-amber);" title="${t(`热窗待压 · 热度 ${ac.warmthScore}% · 窗 ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`, `Warm window · warmth ${ac.warmthScore}% · ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`)}">${t("热窗待压", "Warm Auto")}</span>`
-      : `<span class="switch-badge" title="${t(`自动压缩已开 (${ac.totalAutoCount}/${ac.maxCount}) · 状态 ${ac.state} (${ac.reason}) · 热度 ${ac.warmthScore}%`, `Auto-compact on (${ac.totalAutoCount}/${ac.maxCount}) · ${ac.state} (${ac.reason}) · warmth ${ac.warmthScore}%`)}">${t("自动", "Auto")} ${esc(ac.totalAutoCount)}/${esc(ac.maxCount)}</span>`)
+  const acWarmReady = Boolean(ac?.enabled && ac?.eligible && ac?.state === "warm_window");
+  const acStatusPill = ac?.enabled
+    ? (acWarmReady
+      ? `<span class="switch-badge" style="border-color:rgba(245,158,11,0.5);color:var(--nc-amber);" title="${t(`热窗建议压缩 · 热度 ${ac.warmthScore}% · 余约 ${fmtTtlShort(ac.remainingWarmSec || 0)} · 窗 ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`, `Warm compact hint · warmth ${ac.warmthScore}% · ~${fmtTtlShort(ac.remainingWarmSec || 0)} left · ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`)}">${t("热窗建议压缩", "Warm Compact")}</span>`
+      : `<span class="switch-badge" title="${t(`热窗压缩建议已开 · 状态 ${ac.state} (${ac.reason}) · 热度 ${ac.warmthScore}%`, `Warm compact hint on · ${ac.state} (${ac.reason}) · warmth ${ac.warmthScore}%`)}">${t("热窗提示", "Warm Hint")}</span>`)
     : "";
   const isPaused = Boolean(cfgObj.paused);
   const staticPrefix = Number(s.staticPrefixTokens) || 0;
@@ -146,7 +141,7 @@ function renderHero() {
   const ICON_EXPORT = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9 2.5v3.5h3.5M5.5 9h5M5.5 11.5h3.5"/></svg>`;
 
   const relayRec = Boolean(effectiveColdOpportunity || reg.unackedOverEnvelope || reg.envelopeExceeded);
-  const compactRec = !relayRec && Boolean(diag && diag.issueCount > 0 && effectiveRegimeKey === "storm");
+  const compactRec = Boolean(acWarmReady || (!relayRec && diag && diag.issueCount > 0 && effectiveRegimeKey === "storm"));
   const relayCls = relayRec ? "btn-rec" : "";
   const compactCls = compactRec ? "btn-rec" : "";
 
@@ -164,15 +159,15 @@ function renderHero() {
       </span>
     </div>
     <div id="hero-card-body" class="card-body-wrap hero-compact-body">
-      ${acCircuitOpen ? `
-        <div class="ac-circuit-banner" role="alert">
-          <div class="ac-circuit-text">
-            <strong>${t("需人工介入 · 自动压缩已熔断", "Manual Check · Auto-Compact Circuit Open")}</strong>
-            <span>${esc(acCircuitReasonText)}</span>
+      ${acWarmReady ? `
+        <div class="ac-warm-banner" role="status">
+          <div class="ac-warm-text">
+            <strong>${t(`热窗建议压缩 · 缓存仍热（余约 ${fmtTtlShort(ac.remainingWarmSec || 0)}）`, `Warm Window Ready · Cache Hot (~${fmtTtlShort(ac.remainingWarmSec || 0)} left)`)}</strong>
+            <span>${t(`当前 ${fmtK(ac.activeTokens)} · 已走 ${ac.turnsSinceLastCompact} 轮，趁热复制 /compact 粘贴执行，或直接新开对话`, `${fmtK(ac.activeTokens)} active · ${ac.turnsSinceLastCompact} turns since compact; copy /compact while warm or Relay`)}</span>
           </div>
-          <div class="ac-circuit-actions">
+          <div class="ac-warm-actions">
+            <button type="button" id="ac-banner-compact-btn" class="env-preset-btn" ${compactCmd ? "" : "disabled"}>${t("复制 /compact", "Copy /compact")}</button>
             <button type="button" id="ac-banner-relay-btn" class="env-preset-btn">${t("新开对话", "Relay")}</button>
-            <button type="button" id="ac-banner-reset-btn" class="env-preset-btn">${t("人工重置", "Reset")}</button>
           </div>
         </div>
       ` : ""}
@@ -314,23 +309,18 @@ function renderHero() {
       openSettingsModal();
     });
   }
+  const acBannerCompactBtn = document.getElementById("ac-banner-compact-btn");
+  if (acBannerCompactBtn) {
+    acBannerCompactBtn.addEventListener("click", (e) => {
+      if (compactCmd) {
+        copyTextWithFeedback(e.currentTarget, compactCmd, t("已复制 /compact", "Copied /compact"));
+      }
+    });
+  }
   const acBannerRelayBtn = document.getElementById("ac-banner-relay-btn");
   if (acBannerRelayBtn) {
     acBannerRelayBtn.addEventListener("click", () => {
       document.getElementById("hero-relay-btn")?.click();
-    });
-  }
-  const acBannerResetBtn = document.getElementById("ac-banner-reset-btn");
-  if (acBannerResetBtn) {
-    acBannerResetBtn.addEventListener("click", async () => {
-      acBannerResetBtn.disabled = true;
-      try {
-        await postJson("/api/auto-compact/reset", { conversationId: state.conversationId });
-        await loadSession();
-        await loadConversations();
-      } catch {
-        acBannerResetBtn.disabled = false;
-      }
     });
   }
   syncAllCardStates();
