@@ -44,6 +44,62 @@ const autoCompactRunner = createAutoCompactRunner({
   }
 });
 
+const UI_EVENT_LONG_POLL_MS = 15_000;
+const UI_EVENT_FRESH_MS = 30_000;
+let uiEventSeq = 0;
+let latestUiEvent = null;
+const uiEventWaiters = new Set();
+
+function emitUiEvent(event) {
+  uiEventSeq += 1;
+  latestUiEvent = { ...event, seq: uiEventSeq, createdAt: Date.now() };
+  const hadWaiters = uiEventWaiters.size > 0;
+  for (const waiter of [...uiEventWaiters]) {
+    waiter.resolve({ seq: uiEventSeq, event: latestUiEvent });
+  }
+  uiEventWaiters.clear();
+  return hadWaiters;
+}
+
+function clearUiEventWaiters() {
+  for (const waiter of [...uiEventWaiters]) {
+    waiter.resolve({ seq: uiEventSeq, event: null });
+  }
+  uiEventWaiters.clear();
+}
+
+function handleUiEvents(query = {}) {
+  if (query?.init === "1" || query?.since === undefined) {
+    return Promise.resolve({ seq: uiEventSeq, event: null });
+  }
+  const since = Number.parseInt(String(query.since ?? "0"), 10) || 0;
+  if (
+    latestUiEvent &&
+    latestUiEvent.seq > since &&
+    Date.now() - latestUiEvent.createdAt <= UI_EVENT_FRESH_MS
+  ) {
+    return Promise.resolve({ seq: uiEventSeq, event: latestUiEvent });
+  }
+  const timeoutMs = Math.min(
+    30_000,
+    Math.max(50, Number.parseInt(String(query?.timeoutMs ?? UI_EVENT_LONG_POLL_MS), 10) || UI_EVENT_LONG_POLL_MS)
+  );
+  return new Promise((resolve) => {
+    const waiter = {
+      resolve(payload) {
+        clearTimeout(timer);
+        uiEventWaiters.delete(waiter);
+        resolve(payload);
+      }
+    };
+    const timer = setTimeout(() => {
+      waiter.resolve({ seq: uiEventSeq, event: null });
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    uiEventWaiters.add(waiter);
+  });
+}
+
 function parsePositiveInt(val, fallback) {
   const n = Number.parseInt(String(val ?? ""), 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -649,15 +705,36 @@ if (isSidecarEnv) {
   app.api("/api/config", (data) => handlePostConfig(data, app.config?.conversationId), "POST");
   app.api("/api/recovery-pack", (data) => handleRecoveryPack(data, app.config?.conversationId), "GET");
   app.api("/api/relay", (data) => handleRelay(data, app.config?.conversationId), "POST");
+  app.api("/api/ui-events", (data) => handleUiEvents(data), "GET");
   app.api("/api/auto-compact/reset", (data) => autoCompactRunner.handleReset(data, app.config?.conversationId), "POST");
   app.api("/api/auto-compact/trigger", (data) => autoCompactRunner.handleTrigger(data, app.config?.conversationId), "POST");
   autoCompactRunner.start(app);
   const relayBridge = startRelayBridgeWatcher({
     dbPath: store.dbPath,
-    onRequest: (req) => handleRelay(req, app.config?.conversationId)
+    onRequest: async (req) => {
+      if (req?.action === "compact") {
+        return autoCompactRunner.scheduleManualCompact(req, app.config?.conversationId, { delayMs: 350 });
+      }
+      const res = await handleRelay(req, app.config?.conversationId);
+      if (res?.ok && res.conversationId) {
+        const autoSwitched = emitUiEvent({
+          type: "switch_conversation",
+          conversationId: res.conversationId,
+          sourceConversationId: req?.conversationId || ""
+        });
+        return { ...res, autoSwitched };
+      }
+      return res;
+    }
   });
-  process.once("SIGTERM", () => relayBridge.close());
-  process.once("SIGINT", () => relayBridge.close());
+  process.once("SIGTERM", () => {
+    clearUiEventWaiters();
+    relayBridge.close();
+  });
+  process.once("SIGINT", () => {
+    clearUiEventWaiters();
+    relayBridge.close();
+  });
   await app.run();
 } else {
   const MAX_JSON_BODY_BYTES = 1_048_576;
@@ -819,6 +896,13 @@ if (isSidecarEnv) {
       return;
     }
 
+    if (req.method === "GET" && url.pathname === "/api/ui-events") {
+      const payload = await handleUiEvents(query);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(payload));
+      return;
+    }
+
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not Found");
   });
@@ -829,6 +913,7 @@ if (isSidecarEnv) {
 }
 
 function cleanupSidecar() {
+  clearUiEventWaiters();
   autoCompactRunner.stop();
   store.close();
 }

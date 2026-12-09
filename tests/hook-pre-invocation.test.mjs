@@ -676,13 +676,16 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(fallbackOut?.terminationBehavior, "terminate");
     assert.match(fallbackOut.injectSteps[0].errorMessage.userMessage, /未检测到运行中的 NOOA Sidecar/);
 
-    // 2) With active Sidecar bridge watcher, creates relay without LS env vars in hook
-    let receivedReq = null;
+    // 2) With active Sidecar bridge watcher, creates relay (with autoSwitched) and dispatches compact (--as-user)
+    const receivedReqs = [];
     const watcher = startRelayBridgeWatcher({
       dbPath: bridgeDb,
       onRequest: async (req) => {
-        receivedReq = req;
-        return { ok: true, conversationId: "relay-bridge-new-1", archivedSource: true };
+        receivedReqs.push(req);
+        if (req.action === "compact") {
+          return { ok: true, dispatched: true, conversationId: req.conversationId, asUser: true };
+        }
+        return { ok: true, conversationId: "relay-bridge-new-1", archivedSource: true, autoSwitched: true };
       }
     });
     try {
@@ -693,9 +696,33 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       assert.equal(bridgedOut?.terminationBehavior, "terminate");
       assert.match(bridgedOut.injectSteps[0].errorMessage.userMessage, /conversation:\/\/relay-bridge-new-1/);
       assert.match(bridgedOut.injectSteps[0].errorMessage.userMessage, /已归档源会话/);
-      assert.equal(receivedReq?.conversationId, cid);
-      assert.equal(receivedReq?.title, "Bridge Title");
-      assert.match(receivedReq?.packMarkdown || "", /NOOA Context Zero-Inference Recovery Pack/);
+      assert.match(bridgedOut.injectSteps[0].errorMessage.userMessage, /已自动切换/);
+      assert.equal(receivedReqs[0]?.action, "relay");
+      assert.equal(receivedReqs[0]?.conversationId, cid);
+      assert.equal(receivedReqs[0]?.title, "Bridge Title");
+      assert.match(receivedReqs[0]?.packMarkdown || "", /NOOA Context Zero-Inference Recovery Pack/);
+
+      // /nc compact via Sidecar bridge dispatches --as-user without clobbering clipboard
+      let compactClipboardCalled = false;
+      const bridgedCompact = await handleSlashCommand(
+        { conversationId: cid, transcriptPath: tmpTranscript, lastUserInput: "/nc compact" },
+        {
+          dbPath: bridgeDb,
+          lang: "zh",
+          copyToClipboard: () => {
+            compactClipboardCalled = true;
+            return true;
+          }
+        }
+      );
+      assert.equal(bridgedCompact?.terminationBehavior, "terminate");
+      assert.equal(compactClipboardCalled, false);
+      assert.match(bridgedCompact.injectSteps[0].errorMessage.userMessage, /已触发原生 \/compact/);
+      assert.match(bridgedCompact.injectSteps[0].errorMessage.userMessage, /--as-user/);
+      assert.equal(receivedReqs[1]?.action, "compact");
+      assert.equal(receivedReqs[1]?.conversationId, cid);
+      assert.match(receivedReqs[1]?.message || "", /^\[\/compact\]\(slashCommand;compact\) /);
+
       const leftover = fs.readdirSync(getRelayBridgeDir(bridgeDb)).filter((f) => f.endsWith(".json"));
       assert.deepEqual(leftover, []);
     } finally {

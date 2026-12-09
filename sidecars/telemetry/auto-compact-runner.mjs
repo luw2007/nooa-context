@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   evaluateAutoCompactCandidate,
   getAutoCompactStatePath,
@@ -18,10 +22,49 @@ import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs
 
 export const AUTO_COMPACT_SWEEP_MS = 60_000;
 
-export function createAutoCompactRunner({ store, fetchLsInteractiveConversations, onStateChanged }) {
+export function resolveAgentApiCommand(env = process.env) {
+  const exe = typeof env.ANTIGRAVITY_AGENTAPI_EXE === "string" ? env.ANTIGRAVITY_AGENTAPI_EXE.trim() : "";
+  if (exe) {
+    return { file: exe, prefixArgs: ["agentapi"] };
+  }
+  const binName = process.platform === "win32" ? "agentapi.exe" : "agentapi";
+  const localCandidates = [
+    env.ANTIGRAVITY_APP_DATA_DIR && path.join(env.ANTIGRAVITY_APP_DATA_DIR, "bin", binName),
+    path.join(os.homedir(), ".gemini", "antigravity", "bin", binName)
+  ].filter(Boolean);
+  for (const candidate of localCandidates) {
+    if (fs.existsSync(candidate)) {
+      return { file: candidate, prefixArgs: [] };
+    }
+  }
+  return { file: "agentapi", prefixArgs: [] };
+}
+
+export function sendMessageAsUser(
+  conversationId,
+  message,
+  { projectId = "", title = "", execFile = execFileSync, env = process.env } = {}
+) {
+  const { file, prefixArgs } = resolveAgentApiCommand(env);
+  const args = [...prefixArgs, "send-message", "--as-user"];
+  if (title) args.push("--title", title);
+  args.push(conversationId, message);
+  const childEnv = projectId ? { ...env, ANTIGRAVITY_PROJECT_ID: projectId } : env;
+  const out = execFile(file, args, {
+    encoding: "utf8",
+    env: childEnv,
+    timeout: 15_000
+  });
+  const trimmed = typeof out === "string" ? out.trim() : "";
+  return trimmed ? JSON.parse(trimmed) : {};
+}
+
+export function createAutoCompactRunner({ store, fetchLsInteractiveConversations, onStateChanged, sendAsUser = null }) {
   const inFlight = new Set();
+  const pendingTimers = new Set();
   let sidecarApp = null;
   let timer = null;
+  const dispatchUserMessage = typeof sendAsUser === "function" ? sendAsUser : sendMessageAsUser;
 
   function setSidecarApp(app) {
     sidecarApp = app || null;
@@ -46,7 +89,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     persistCircuitEvaluation(statePath, conversationId, evalRes);
     return {
       ...evalRes,
-      canSendNative: Boolean(sidecarApp && typeof sidecarApp.sendMessage === "function")
+      canSendNative: Boolean(sidecarApp || typeof sendAsUser === "function")
     };
   }
 
@@ -64,9 +107,19 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     return { ok: true, conversationId: cid, state: nextState };
   }
 
-  async function dispatchNativeCompact({ app, conversationId, projectId = "", cfg, transcriptInfo, maxCount, isManual = false }) {
+  async function dispatchNativeCompact({
+    app,
+    conversationId,
+    projectId = "",
+    cfg,
+    transcriptInfo,
+    maxCount,
+    isManual = false,
+    customMessage = null,
+    lang = null
+  }) {
     const statePath = getAutoCompactStatePath(store.dbPath);
-    if (!app || typeof app.sendMessage !== "function") {
+    if (!app && typeof sendAsUser !== "function") {
       return { ok: false, error: "Native Sidecar sendMessage unavailable" };
     }
     if (inFlight.has(conversationId)) {
@@ -74,13 +127,17 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     }
     inFlight.add(conversationId);
     try {
-      let archives = [];
-      let latestCheckpoint = null;
-      try {
-        archives = store.listArchives({ conversationId, limit: 4 });
-        latestCheckpoint = store.getLatestCheckpoint(conversationId);
-      } catch {}
-      const message = buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: cfg?.lang || "zh" });
+      let message = typeof customMessage === "string" && customMessage.trim() ? customMessage.trim() : "";
+      if (!message) {
+        let archives = [];
+        let latestCheckpoint = null;
+        try {
+          archives = store.listArchives({ conversationId, limit: 4 });
+          latestCheckpoint = store.getLatestCheckpoint(conversationId);
+        } catch {}
+        const effectiveLang = lang === "zh" || lang === "en" ? lang : (cfg?.lang || "zh");
+        message = buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: effectiveLang });
+      }
 
       if (!isManual) {
         markAutoCompactAttempt(statePath, conversationId, {
@@ -100,7 +157,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
         resolvedProjectId = scope.projectId || "";
       }
 
-      app.sendMessage(conversationId, message, resolvedProjectId ? { projectId: resolvedProjectId } : {});
+      dispatchUserMessage(conversationId, message, { projectId: resolvedProjectId });
       if (!isManual) {
         markAutoCompactOutcome(statePath, conversationId, {
           ok: true,
@@ -108,9 +165,9 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
         });
       }
       onStateChanged?.();
-      return { ok: true, conversationId, message };
+      return { ok: true, conversationId, message, asUser: true };
     } catch (err) {
-      const errMsg = err?.message || "sendMessage failed";
+      const errMsg = err?.message || "send-message --as-user failed";
       if (!isManual) {
         markAutoCompactOutcome(statePath, conversationId, {
           ok: false,
@@ -140,12 +197,41 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
       conversationId: cid,
       cfg,
       transcriptInfo,
-      isManual: true
+      isManual: true,
+      customMessage: typeof body?.message === "string" ? body.message : null,
+      lang: body?.lang === "zh" || body?.lang === "en" ? body.lang : null
     });
   }
 
+  function scheduleManualCompact(body = {}, hostConversationId = null, { delayMs = 350 } = {}) {
+    const cid =
+      (typeof body?.conversationId === "string" && body.conversationId.trim()) ||
+      hostConversationId ||
+      "";
+    if (!cid || cid === "default") {
+      return { ok: false, reason: "missing_conversation_id" };
+    }
+    if (!sidecarApp && typeof sendAsUser !== "function") {
+      return { ok: false, reason: "sidecar_send_unavailable" };
+    }
+    if (inFlight.has(cid)) {
+      return { ok: false, reason: "compact_in_flight" };
+    }
+    const waitMs = Math.max(0, Number(delayMs) || 0);
+    if (waitMs === 0) {
+      return handleTrigger(body, hostConversationId);
+    }
+    const t = setTimeout(() => {
+      pendingTimers.delete(t);
+      handleTrigger(body, hostConversationId).catch(() => {});
+    }, waitMs);
+    if (typeof t.unref === "function") t.unref();
+    pendingTimers.add(t);
+    return { ok: true, dispatched: true, conversationId: cid, asUser: true };
+  }
+
   async function runSweep(app = sidecarApp) {
-    if (!app || typeof app.sendMessage !== "function") return;
+    if (!app && typeof sendAsUser !== "function") return;
     const globalCfg = loadNooaConfig();
     if (!hasAnyAutoCompactEnabled(globalCfg.configPath, globalCfg)) return;
 
@@ -228,12 +314,17 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
       clearInterval(timer);
       timer = null;
     }
+    for (const t of pendingTimers) {
+      clearTimeout(t);
+    }
+    pendingTimers.clear();
   }
 
   return {
     evaluateSession,
     handleReset,
     handleTrigger,
+    scheduleManualCompact,
     runSweep,
     setSidecarApp,
     start,

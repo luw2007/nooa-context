@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -20,6 +22,8 @@ import {
 } from "../lib/auto-compact.mjs";
 import { evaluateAutoCompactFeedback } from "../lib/auto-compact-feedback.mjs";
 import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
+import { NooaContextStore } from "../lib/store.mjs";
+import { createAutoCompactRunner, sendMessageAsUser } from "../sidecars/telemetry/auto-compact-runner.mjs";
 
 function makeTempDir(prefix = "nooa-ac-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -453,5 +457,114 @@ describe("auto-compact thermal & loop-guard engine", () => {
     });
     assert.equal(healthy.status, "healthy");
     assert.equal(healthy.suggestedProfile, "balanced");
+  });
+
+  it("dispatches native /compact using agentapi send-message --as-user and schedules manual bridge dispatch", async () => {
+    const calls = [];
+    const mockExec = (file, args, opts) => {
+      calls.push({ file, args, envProject: opts?.env?.ANTIGRAVITY_PROJECT_ID || "" });
+      return JSON.stringify({ ok: true });
+    };
+
+    const resExe = sendMessageAsUser("conv-as-user-1", "[/compact](slashCommand;compact) test", {
+      projectId: "proj-42",
+      execFile: mockExec,
+      env: { ANTIGRAVITY_AGENTAPI_EXE: "/opt/agy/language_server" }
+    });
+    assert.deepEqual(resExe, { ok: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].file, "/opt/agy/language_server");
+    assert.deepEqual(calls[0].args, ["agentapi", "send-message", "--as-user", "conv-as-user-1", "[/compact](slashCommand;compact) test"]);
+    assert.equal(calls[0].envProject, "proj-42");
+
+    sendMessageAsUser("conv-as-user-2", "/compact hi", {
+      execFile: mockExec,
+      env: { ANTIGRAVITY_APP_DATA_DIR: "/nonexistent-dir-for-test" }
+    });
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].args.includes("send-message"));
+    assert.ok(calls[1].args.includes("--as-user"));
+    assert.equal(calls[1].args[calls[1].args.length - 2], "conv-as-user-2");
+
+    // createAutoCompactRunner: handleTrigger & scheduleManualCompact invoke sendAsUser
+    const dir = makeTempDir("nooa-runner-test-");
+    const dbPath = path.join(dir, "runner.db");
+    const store = new NooaContextStore(dbPath);
+    const dispatched = [];
+    const runner = createAutoCompactRunner({
+      store,
+      fetchLsInteractiveConversations: async () => [],
+      sendAsUser: (cid, msg, opts) => {
+        dispatched.push({ cid, msg, opts });
+        return { ok: true };
+      }
+    });
+    try {
+      const immediate = await runner.handleTrigger({ conversationId: "conv-trigger-1", lang: "en" });
+      assert.equal(immediate.ok, true);
+      assert.equal(immediate.asUser, true);
+      assert.equal(dispatched.length, 1);
+      assert.equal(dispatched[0].cid, "conv-trigger-1");
+      assert.match(dispatched[0].msg, /^\[\/compact\]\(slashCommand;compact\) Output only a concise handoff/);
+
+      const scheduled = runner.scheduleManualCompact(
+        { conversationId: "conv-sched-1", message: "[/compact](slashCommand;compact) custom" },
+        null,
+        { delayMs: 30 }
+      );
+      assert.equal(scheduled.ok, true);
+      assert.equal(scheduled.dispatched, true);
+      assert.equal(scheduled.asUser, true);
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(dispatched.length, 2);
+      assert.equal(dispatched[1].cid, "conv-sched-1");
+      assert.equal(dispatched[1].msg, "[/compact](slashCommand;compact) custom");
+    } finally {
+      runner.stop();
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves /api/ui-events init and long-poll timeout cleanly in standalone sidecar server", async () => {
+    const port = await new Promise((resolve, reject) => {
+      const srv = net.createServer();
+      srv.unref();
+      srv.on("error", reject);
+      srv.listen(0, "127.0.0.1", () => {
+        const { port: p } = srv.address();
+        srv.close(() => resolve(p));
+      });
+    });
+    const dir = makeTempDir("nooa-uievents-");
+    const dbPath = path.join(dir, "uievents.db");
+    const sidecarEnv = { ...process.env };
+    delete sidecarEnv.ANTIGRAVITY_SIDECAR_WEB_PORT;
+    delete sidecarEnv.ANTIGRAVITY_LS_ADDRESS;
+    delete sidecarEnv.ANTIGRAVITY_CSRF_TOKEN;
+    delete sidecarEnv.ANTIGRAVITY_APP_DATA_DIR;
+
+    const child = spawn("node", [path.resolve(import.meta.dirname, "../sidecars/telemetry/server.mjs")], {
+      env: { ...sidecarEnv, HOME: dir, USERPROFILE: dir, PORT: String(port), NOOA_CTX_DB_PATH: dbPath },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Sidecar startup timeout")), 4000);
+        child.stdout.on("data", (chunk) => {
+          if (chunk.toString("utf8").includes("listening")) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      const init = await (await fetch(`http://127.0.0.1:${port}/api/ui-events?init=1`)).json();
+      assert.deepEqual(init, { seq: 0, event: null });
+      const poll = await (await fetch(`http://127.0.0.1:${port}/api/ui-events?since=0&timeoutMs=60`)).json();
+      assert.deepEqual(poll, { seq: 0, event: null });
+    } finally {
+      child.kill();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

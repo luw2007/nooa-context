@@ -216,7 +216,7 @@ function renderHero() {
           </div>
           <div class="action-strip">
             <button id="hero-relay-btn" class="${relayCls}" title="${t("基于当前进度新开干净对话 (/nooa-context new)", "Start clean relay session (/nooa-context new)")}">${ICON_RELAY}<span class="btn-label">${t("新开对话", "Relay")}</span></button>
-            <button id="hero-compact-btn" class="${compactCls}" title="${t("复制 /compact 指令 (/nooa-context compact)", "Copy /compact command (/nooa-context compact)")}">${ICON_COPY}<span class="btn-label">/compact</span></button>
+            <button id="hero-compact-btn" class="${compactCls}" title="${t("以用户身份执行原生 /compact 压缩（不可用时复制指令）(/nooa-context compact)", "Run native /compact as user (falls back to copy) (/nooa-context compact)")}">${ICON_COPY}<span class="btn-label">/compact</span></button>
             <button id="action-view-pack" class="btn-ghost" title="${t("导出零推理交接摘要 (/nooa-context export)", "Export handoff pack (/nooa-context export)")}">${ICON_EXPORT}<span class="btn-label">${t("导出", "Export")}</span></button>
           </div>
         </div>
@@ -253,8 +253,47 @@ function renderHero() {
   const heroCompactBtn = document.getElementById("hero-compact-btn");
   if (heroCompactBtn) {
     heroCompactBtn.disabled = !compactCmd;
-    heroCompactBtn.addEventListener("click", (e) => {
-      copyTextWithFeedback(e.currentTarget, compactCmd, t("已复制 /compact", "Copied /compact"));
+    heroCompactBtn.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      if (window.sidecar && window.sidecar.fetch && state.conversationId && state.conversationId !== "default") {
+        const anchorCid = getAnchorCurrentCid();
+        const viewingOther = Boolean(anchorCid && state.conversationId !== anchorCid);
+        const curMeta = state.conversations.find((c) => c.conversationId === state.conversationId);
+        if (viewingOther) {
+          const label = curMeta?.title || state.conversationId.slice(0, 8);
+          const ok = await openConfirmModal({
+            title: t("确认压缩非当前会话？", "Compact non-current session?"),
+            message: t(
+              `当前正在查看历史/其他会话「${label}」(${state.conversationId.slice(0, 8)})，而非当前活跃会话。确定要向该会话发送原生 /compact 吗？`,
+              `You are viewing "${label}" (${state.conversationId.slice(0, 8)}), not the active session. Send native /compact to it?`
+            ),
+            confirmText: t("确认压缩", "Confirm Compact"),
+            cancelText: t("取消", "Cancel")
+          });
+          if (!ok) return;
+        }
+        const labelEl = btn.querySelector(".btn-label") || btn;
+        const origLabel = labelEl.textContent;
+        btn.disabled = true;
+        labelEl.textContent = t("发送中...", "Sending...");
+        try {
+          const res = await postJson("/api/auto-compact/trigger", {
+            conversationId: state.conversationId,
+            lang: state.lang
+          });
+          if (res?.ok) {
+            labelEl.textContent = t("已触发 /compact", "Sent /compact");
+            setTimeout(() => {
+              labelEl.textContent = origLabel;
+              btn.disabled = false;
+            }, 1800);
+            return;
+          }
+        } catch {}
+        labelEl.textContent = origLabel;
+        btn.disabled = false;
+      }
+      copyTextWithFeedback(btn, compactCmd, t("已复制 /compact", "Copied /compact"));
     });
   }
   const heroRelayBtn = document.getElementById("hero-relay-btn");

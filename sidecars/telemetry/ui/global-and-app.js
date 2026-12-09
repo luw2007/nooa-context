@@ -344,6 +344,40 @@ async function pollSessionTick() {
   setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
 }
 
+let uiEventLoopStopped = false;
+window.addEventListener("pagehide", () => {
+  uiEventLoopStopped = true;
+});
+
+async function startUiEventLoop() {
+  if (!(window.sidecar && window.sidecar.ui && window.sidecar.ui.toggleConversation)) return;
+  let seq = 0;
+  try {
+    const init = await fetchJson("/api/ui-events?init=1");
+    if (typeof init?.seq === "number") seq = init.seq;
+  } catch {}
+  while (!uiEventLoopStopped) {
+    try {
+      const res = await fetchJson(`/api/ui-events?since=${encodeURIComponent(String(seq))}`);
+      if (typeof res?.seq === "number" && res.seq > seq) {
+        seq = res.seq;
+      }
+      const ev = res?.event;
+      if (ev && ev.type === "switch_conversation" && ev.conversationId) {
+        try {
+          await window.sidecar.ui.toggleConversation(ev.conversationId);
+        } catch {}
+        try {
+          await loadConversations();
+          await selectConversation(ev.conversationId, { manual: false });
+        } catch {}
+      }
+    } catch {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
 setInterval(updateTtlPill, 1000);
 setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
 
@@ -358,6 +392,7 @@ setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
       await loadConversations();
       await loadSession();
     }
+    startUiEventLoop();
   } catch (err) {
     document.getElementById("hero-card").innerHTML = `
       <div class="empty">${t("会话遥测加载失败", "Failed to load session telemetry")} (${esc(err?.message || "unknown")})${t("，请点击右上角刷新重试。", ". Click refresh to retry.")}</div>
