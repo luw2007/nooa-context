@@ -18,12 +18,11 @@ import { buildCompactCommand, parseNooaSlashCommand } from "../lib/context-promp
 import {
   archiveConversation,
   formatRelayTitle,
-  requestCompactViaBridge,
   requestRelayViaBridge,
   resolveRelayScope
 } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
-import { resolveTranscriptPath } from "../lib/transcript.mjs";
+import { resolveFullTranscriptPath, resolveTranscriptPath } from "../lib/transcript.mjs";
 import { formatTtlShort } from "../lib/ttl-estimator.mjs";
 
 function buildZeroTokenUserMarkdown(markdown) {
@@ -227,7 +226,8 @@ export async function handleSlashCommand(payload = {}, options = {}) {
     const activeTokens = telemetry.found ? telemetry.summary.activeContextTokens : 0;
     const variableTokens = telemetry.found ? telemetry.summary.variableTokens : 0;
     const archives = store.listArchivesAsc(conversationId);
-    const latestCheckpoint = store.getLatestCheckpoint(conversationId);
+    const authoredCheckpoint = store.getLatestCheckpoint(conversationId, { authoredOnly: true });
+    const fullTranscriptPath = resolveFullTranscriptPath(resolvedPath) || resolvedPath || null;
 
     const copyFn = typeof options.copyToClipboard === "function" ? options.copyToClipboard : copyTextToClipboard;
     const isZh =
@@ -239,36 +239,11 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       }) === "zh";
 
     if (parsed.command === "compact") {
-      const compactArchives = store.listArchives({ conversationId, limit: 4 });
-      const compactLang = isZh ? "zh" : "en";
-      const nativeCompactCmd = buildCompactCommand({
-        archives: compactArchives,
-        checkpointId: latestCheckpoint?.id,
-        lang: compactLang,
-        format: "plain"
-      });
-      const bridgedCompact = await requestCompactViaBridge({
-        dbPath,
-        conversationId,
-        message: nativeCompactCmd,
-        lang: compactLang
-      });
-      if (bridgedCompact?.ok) {
-        const text = isZh
-          ? [
-              `[NOOA 已触发原生 /compact · 零令牌拦截 · 活跃上下文 ${formatK(activeTokens)} · 已归档 ${archives.length} 条]`,
-              `已通过 Sidecar 以用户身份（--as-user）向当前会话投递 /compact 指令，压缩即将自动开始。`
-            ].join("\n")
-          : [
-              `[NOOA Native /compact Dispatched · 0 Tokens · Active ${formatK(activeTokens)} · ${archives.length} Archives]`,
-              `Dispatched /compact to this conversation via Sidecar (--as-user); compaction will start automatically.`
-            ].join("\n");
-        return buildZeroTokenUserMarkdown(text);
-      }
       const compactCmd = buildCompactCommand({
-        archives: compactArchives,
-        checkpointId: latestCheckpoint?.id,
-        lang: compactLang,
+        archives: store.listArchives({ conversationId, limit: 4 }),
+        checkpointId: authoredCheckpoint?.id,
+        transcriptPath: fullTranscriptPath,
+        lang: isZh ? "zh" : "en",
         format: "pill"
       });
       const copied = copyFn(compactCmd);
@@ -292,7 +267,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       conversationId,
       transcriptPath: resolvedPath,
       archives,
-      latestCheckpoint,
+      latestCheckpoint: authoredCheckpoint,
       activeTokens,
       reason: `Zero-token /nooa-context ${parsed.command}`
     });
@@ -458,7 +433,7 @@ function writeOfflineRecoveryPack({ dbPath, conversationId, transcriptPath, stor
   const safeCid = String(conversationId || "default").replace(/[^a-zA-Z0-9._-]/g, "_");
   const packPath = path.join(recoveryDir, `${safeCid}.md`);
   const archives = store.listArchivesAsc(conversationId);
-  const latestCheckpoint = store.getLatestCheckpoint(conversationId);
+  const latestCheckpoint = store.getLatestCheckpoint(conversationId, { authoredOnly: true });
   const markdown = buildRecoveryPackMarkdown({
     conversationId,
     transcriptPath,

@@ -678,15 +678,12 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.equal(fallbackOut?.terminationBehavior, "terminate");
     assert.match(fallbackOut.injectSteps[0].errorMessage.userMessage, /未检测到运行中的 NOOA Sidecar/);
 
-    // 2) With active Sidecar bridge watcher, creates relay (with autoSwitched) and dispatches compact (--as-user)
+    // 2) With active Sidecar bridge watcher, creates relay (with autoSwitched) without LS env vars in hook
     const receivedReqs = [];
     const watcher = startRelayBridgeWatcher({
       dbPath: bridgeDb,
       onRequest: async (req) => {
         receivedReqs.push(req);
-        if (req.action === "compact") {
-          return { ok: true, dispatched: true, conversationId: req.conversationId, asUser: true };
-        }
         return { ok: true, conversationId: "relay-bridge-new-1", archivedSource: true, autoSwitched: true };
       }
     });
@@ -704,26 +701,60 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       assert.equal(receivedReqs[0]?.title, "Bridge Title");
       assert.match(receivedReqs[0]?.packMarkdown || "", /NOOA Context Zero-Inference Recovery Pack/);
 
-      // /nc compact via Sidecar bridge dispatches --as-user without clobbering clipboard
-      let compactClipboardCalled = false;
-      const bridgedCompact = await handleSlashCommand(
+      // /nc compact always stays 0-token clipboard copy with pill prefix (never dispatches non-compacting --as-user text)
+      const copiedCompact = [];
+      const localCompact = await handleSlashCommand(
         { conversationId: cid, transcriptPath: tmpTranscript, lastUserInput: "/nc compact" },
         {
           dbPath: bridgeDb,
           lang: "zh",
-          copyToClipboard: () => {
-            compactClipboardCalled = true;
+          copyToClipboard: (txt) => {
+            copiedCompact.push(txt);
             return true;
           }
         }
       );
-      assert.equal(bridgedCompact?.terminationBehavior, "terminate");
-      assert.equal(compactClipboardCalled, false);
-      assert.match(bridgedCompact.injectSteps[0].errorMessage.userMessage, /已触发原生 \/compact/);
-      assert.match(bridgedCompact.injectSteps[0].errorMessage.userMessage, /--as-user/);
-      assert.equal(receivedReqs[1]?.action, "compact");
-      assert.equal(receivedReqs[1]?.conversationId, cid);
-      assert.match(receivedReqs[1]?.message || "", /^\/compact /);
+      assert.equal(localCompact?.terminationBehavior, "terminate");
+      assert.equal(receivedReqs.length, 1);
+      assert.equal(copiedCompact.length, 1);
+      assert.match(copiedCompact[0], /^\[\/compact\]\(slashCommand;compact\) /);
+      assert.match(copiedCompact[0], /"transcript":/);
+
+      // /nc compact references authored checkpoint ID (skipping synthetic relay stubs) and prefers transcript_full.jsonl
+      const fullRefDir = fs.mkdtempSync(path.join(tmpDir, "full-ref-"));
+      const baseTr = path.join(fullRefDir, "transcript.jsonl");
+      const fullTr = path.join(fullRefDir, "transcript_full.jsonl");
+      fs.copyFileSync(tmpTranscript, baseTr);
+      fs.copyFileSync(tmpTranscript, fullTr);
+      const cpStore = new NooaContextStore(bridgeDb);
+      const authoredCp = cpStore.saveCheckpoint({
+        conversationId: cid,
+        goal: "Authored before stub",
+        payload: { verified_invariants: ["OK"] }
+      });
+      cpStore.saveCheckpoint({
+        conversationId: cid,
+        goal: "Zero-Token Relay (0 LSM archives merged)",
+        payload: { goal: "stub" },
+        relayConversationId: "relay-stub-id"
+      });
+      cpStore.close();
+
+      let copiedFull = "";
+      const fullCompact = await handleSlashCommand(
+        { conversationId: cid, transcriptPath: baseTr, lastUserInput: "/nc compact" },
+        {
+          dbPath: bridgeDb,
+          lang: "en",
+          copyToClipboard: (txt) => {
+            copiedFull = txt;
+            return true;
+          }
+        }
+      );
+      assert.equal(fullCompact?.terminationBehavior, "terminate");
+      assert.match(copiedFull, new RegExp(`"checkpoint":${authoredCp.id}\\b`));
+      assert.match(copiedFull, /transcript_full\.jsonl/);
 
       const leftover = fs.readdirSync(getRelayBridgeDir(bridgeDb)).filter((f) => f.endsWith(".json"));
       assert.deepEqual(leftover, []);

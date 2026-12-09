@@ -16,7 +16,7 @@ import { buildCompactCommand } from "../../lib/context-prompts.mjs";
 import { buildGlobalOverview, normalizeGlobalRange } from "../../lib/global-stats.mjs";
 import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope, startRelayBridgeWatcher } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
-import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
+import { listLocalConversations, resolveFullTranscriptPath, resolveTranscriptPath } from "../../lib/transcript.mjs";
 import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -424,14 +424,17 @@ function handleSession(query = {}, hostConversationId = null) {
   let signalState = null;
   let archives = [];
   let latestCheckpoint = null;
+  let authoredCheckpoint = null;
   try {
     watermark = store.getWatermark(conversationId);
     signalState = store.getSignalState(conversationId);
     archives = store.listArchives({ conversationId, limit: 20 });
     latestCheckpoint = store.getLatestCheckpoint(conversationId);
+    authoredCheckpoint = store.getLatestCheckpoint(conversationId, { authoredOnly: true });
   } catch {}
 
   const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
+  const fullTranscriptPath = telemetry.transcriptPath || resolveFullTranscriptPath(transcriptPath) || transcriptPath || null;
   const autoCompact = autoCompactRunner.evaluateSession({
     conversationId,
     transcriptPath,
@@ -454,8 +457,18 @@ function handleSession(query = {}, hostConversationId = null) {
       archives,
       latestCheckpoint,
       compactCommand: {
-        en: buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: "en" }),
-        zh: buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: "zh" })
+        en: buildCompactCommand({
+          archives,
+          checkpointId: authoredCheckpoint?.id,
+          transcriptPath: fullTranscriptPath,
+          lang: "en"
+        }),
+        zh: buildCompactCommand({
+          archives,
+          checkpointId: authoredCheckpoint?.id,
+          transcriptPath: fullTranscriptPath,
+          lang: "zh"
+        })
       }
     }
   };
@@ -505,7 +518,7 @@ function handleRecoveryPack(query = {}, hostConversationId = null) {
   const signalState = store.getSignalState(conversationId);
   const telemetry = buildSessionTelemetry(transcriptPath, { config: cfg, signalState, dbPath: store.dbPath });
   const archives = store.listArchivesAsc(conversationId);
-  const latestCheckpoint = store.getLatestCheckpoint(conversationId);
+  const latestCheckpoint = store.getLatestCheckpoint(conversationId, { authoredOnly: true });
   const markdown = buildRecoveryPackMarkdown({
     conversationId,
     transcriptPath,
@@ -712,9 +725,6 @@ if (isSidecarEnv) {
   const relayBridge = startRelayBridgeWatcher({
     dbPath: store.dbPath,
     onRequest: async (req) => {
-      if (req?.action === "compact") {
-        return autoCompactRunner.scheduleManualCompact(req, app.config?.conversationId, { delayMs: 350 });
-      }
       const res = await handleRelay(req, app.config?.conversationId);
       if (res?.ok && res.conversationId) {
         const autoSwitched = emitUiEvent({

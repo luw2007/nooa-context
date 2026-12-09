@@ -325,8 +325,40 @@ describe("auto-compact thermal & loop-guard engine", () => {
 
     // Compact command recognition & message builder
     assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>[compact](slashCommand;compact) foo</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>[@compact](slashCommand;compact)</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>\u200b  /compact\nnext line</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>/compact\tfoo</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>[@nooa-context](skill;nooa-context)\u200b compact</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>/nc /compact</USER_REQUEST>"), true);
+    assert.equal(isCompactCommandText("<USER_REQUEST>/compactness</USER_REQUEST>"), false);
     assert.equal(isCompactCommandText("<USER_REQUEST>normal message</USER_REQUEST>"), false);
-    assert.ok(buildCompactCommand({ archives: [{ tag: "m1" }], lang: "zh" }).startsWith("[/compact](slashCommand;compact)"));
+
+    const zhCmd = buildCompactCommand({
+      archives: [null, { tag: "" }, { tag: "m1" }],
+      checkpointId: 9,
+      transcriptPath: "/tmp/transcript_full.jsonl",
+      lang: "zh"
+    });
+    assert.ok(zhCmd.startsWith("[/compact](slashCommand;compact)"));
+    assert.match(zhCmd, /"checkpoint":9/);
+    assert.match(zhCmd, /"archive_tags":\["m1"\]/);
+    assert.match(zhCmd, /"transcript":"\/tmp\/transcript_full\.jsonl"/);
+    assert.match(zhCmd, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
+    assert.match(zhCmd, /勿调用任何工具。$/);
+
+    const enTranscriptOnly = buildCompactCommand({
+      archives: null,
+      checkpointId: 0,
+      transcriptPath: "/tmp/only-transcript.jsonl",
+      lang: "en",
+      format: "plain"
+    });
+    assert.ok(enTranscriptOnly.startsWith("/compact "));
+    assert.match(enTranscriptOnly, /"transcript":"\/tmp\/only-transcript\.jsonl"/);
+    assert.doesNotMatch(enTranscriptOnly, /"checkpoint"/);
+    assert.match(enTranscriptOnly, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
+    assert.match(enTranscriptOnly, /do not call any tools\.$/);
 
     fs.rmSync(dir, { recursive: true, force: true });
   });

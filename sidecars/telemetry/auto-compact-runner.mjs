@@ -17,7 +17,7 @@ import {
 import { loadNooaConfig } from "../../lib/config.mjs";
 import { buildCompactCommand } from "../../lib/context-prompts.mjs";
 import { resolveRelayScope } from "../../lib/relay.mjs";
-import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
+import { listLocalConversations, resolveFullTranscriptPath, resolveTranscriptPath } from "../../lib/transcript.mjs";
 import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
 
 export const AUTO_COMPACT_SWEEP_MS = 60_000;
@@ -112,6 +112,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     conversationId,
     projectId = "",
     cfg,
+    transcriptPath = null,
     transcriptInfo,
     maxCount,
     isManual = false,
@@ -132,15 +133,17 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
         message = message.replace(/^\[\/compact\]\(slashCommand;compact\)(?=\s|$)/i, "/compact");
       } else {
         let archives = [];
-        let latestCheckpoint = null;
+        let authoredCheckpoint = null;
         try {
           archives = store.listArchives({ conversationId, limit: 4 });
-          latestCheckpoint = store.getLatestCheckpoint(conversationId);
+          authoredCheckpoint = store.getLatestCheckpoint(conversationId, { authoredOnly: true });
         } catch {}
         const effectiveLang = lang === "zh" || lang === "en" ? lang : (cfg?.lang || "zh");
+        const fullTranscriptPath = resolveFullTranscriptPath(transcriptPath) || transcriptPath || null;
         message = buildCompactCommand({
           archives,
-          checkpointId: latestCheckpoint?.id,
+          checkpointId: authoredCheckpoint?.id,
+          transcriptPath: fullTranscriptPath,
           lang: effectiveLang,
           format: "plain"
         });
@@ -203,6 +206,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
       app: sidecarApp,
       conversationId: cid,
       cfg,
+      transcriptPath,
       transcriptInfo,
       isManual: true,
       customMessage: typeof body?.message === "string" ? body.message : null,
@@ -299,6 +303,7 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
           conversationId: cid,
           projectId: item?.metadata?.projectId || "",
           cfg,
+          transcriptPath,
           transcriptInfo,
           maxCount: evalRes.maxCount,
           isManual: false

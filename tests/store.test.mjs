@@ -141,4 +141,58 @@ describe("NooaContextStore (SQLite + FTS5)", () => {
     assert.equal(global.totalRelays, 1);
     assert.equal(global.tier2Sessions, 1);
   });
+
+  it("supports getCheckpointById, authoredOnly skipping multiple relay stubs, and newest-N listArchivesAsc", () => {
+    const cid = "conv-cp-authored";
+    const authored = store.saveCheckpoint({
+      conversationId: cid,
+      goal: "Authored relay milestone",
+      payload: {
+        goal: "Authored relay milestone",
+        verified_invariants: ["Authored invariant"],
+        next_action: "Verify handoff"
+      },
+      relayConversationId: "relay-authored-1"
+    });
+    const stub1 = store.saveCheckpoint({
+      conversationId: cid,
+      goal: "Zero-Token Relay (1 LSM archives merged)",
+      payload: { goal: "Zero-Token Relay from " + cid, archive_tags: [], next_action: "Continue seamlessly" },
+      relayConversationId: "relay-stub-1"
+    });
+    const stub2 = store.saveCheckpoint({
+      conversationId: cid,
+      goal: "Sidecar Zero-Inference Relay (1 LSM archives merged)",
+      payload: { goal: "Sidecar Zero-Inference Relay", verified_invariants: ["   "] },
+      relayConversationId: "relay-stub-2"
+    });
+
+    // Default getLatestCheckpoint still returns latest operational record; authoredOnly skips multiple stubs
+    assert.equal(store.getLatestCheckpoint(cid).id, stub2.id);
+    assert.equal(store.getLatestCheckpoint(cid, { authoredOnly: true }).id, authored.id);
+    assert.notEqual(stub1.id, authored.id);
+
+    // getCheckpointById respects conversation scoping and rejects invalid IDs
+    assert.equal(store.getCheckpointById(authored.id, { conversationId: cid })?.goal, "Authored relay milestone");
+    assert.equal(store.getCheckpointById(authored.id, { conversationId: "other-conv" }), null);
+    assert.equal(store.getCheckpointById(authored.id, { conversationId: "other-conv", allSessions: true })?.id, authored.id);
+    assert.equal(store.getCheckpointById(0, { allSessions: true }), null);
+    assert.equal(store.getCheckpointById(-5, { allSessions: true }), null);
+    assert.equal(store.getCheckpointById("abc", { allSessions: true }), null);
+    assert.equal(store.getCheckpointById(1.5, { allSessions: true }), null);
+
+    // listArchivesAsc retains newest 50 archives in ascending chronological order
+    const manyCid = "conv-55-archives";
+    for (let i = 1; i <= 55; i++) {
+      store.upsertArchive({
+        conversationId: manyCid,
+        tag: `m-${String(i).padStart(2, "0")}`,
+        summary: `Milestone ${i}`
+      });
+    }
+    const asc = store.listArchivesAsc(manyCid);
+    assert.equal(asc.length, 50);
+    assert.equal(asc[0].tag, "m-06");
+    assert.equal(asc[49].tag, "m-55");
+  });
 });

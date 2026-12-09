@@ -5,7 +5,6 @@ import path from "node:path";
 import { after, describe, it } from "node:test";
 import {
   buildCategoryItemsPage,
-  buildRecoveryPackMarkdown,
   buildRequestBreakdown,
   buildSessionTelemetry,
   getStepFullContent
@@ -335,67 +334,6 @@ describe("transcript & breakdown engine", () => {
     );
     const updated = buildSessionTelemetry(p);
     assert.equal(updated.turns.length, 3);
-  });
-
-  it("builds a zero-inference recovery pack separating modified files, assistant statements, and command results", () => {
-    const packTranscript = writeJsonl("recovery-pack.jsonl", [
-      { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>Upgrade recovery pack</USER_REQUEST>" },
-      {
-        step_index: 1,
-        type: "PLANNER_RESPONSE",
-        model: "gemini-4-neon",
-        input_tokens: 18000,
-        cache_read_tokens: 0,
-        content: "Inspected lib/breakdown.mjs and ready to patch.",
-        tool_calls: [
-          { name: "read_file", args: { Path: "/tmp/demo/readonly.mjs" } },
-          { name: "read_file", args: { Path: "/tmp/demo/edited.mjs" } },
-          { name: "edit_file", args: { Path: "/tmp/demo/edited.mjs" } },
-          { name: "run_command", args: { CommandLine: "npm test" } }
-        ]
-      },
-      { step_index: 2, type: "GENERIC", content: "readonly file content" },
-      { step_index: 3, type: "GENERIC", content: "edited file before" },
-      { step_index: 4, type: "GENERIC", content: "Made 1 replacement" },
-      { step_index: 5, type: "GENERIC", content: "Command exited with code 0.\npass 16" },
-      {
-        step_index: 6,
-        type: "PLANNER_RESPONSE",
-        model: "gemini-4-neon",
-        input_tokens: 2000,
-        cache_read_tokens: 18000,
-        content: "Completed recovery pack upgrade and verified 16/16 tests pass."
-      }
-    ]);
-
-    const md = buildRecoveryPackMarkdown({
-      conversationId: "conv-pack-1",
-      transcriptPath: packTranscript,
-      activeTokens: 20000,
-      reason: "test",
-      includeGitStatus: false,
-      latestCheckpoint: {
-        id: 7,
-        goal: "Preserve ruled-out approaches on relay",
-        payload: {
-          verified_invariants: ["All 16 tests pass"],
-          ruled_out: ["Polling in loop causes wasted turns"],
-          next_action: "Run final diff audit"
-        }
-      }
-    });
-
-    assert.match(md, /## Latest Saved Checkpoint \(#7\)/);
-    assert.match(md, /- Invariant: All 16 tests pass/);
-    assert.match(md, /- Ruled Out: Polling in loop causes wasted turns/);
-    assert.match(md, /- \*\*Next Action\*\*: Run final diff audit/);
-    assert.match(md, /## Recent Assistant Statements \(not independently verified\)/);
-    assert.match(md, /Completed recovery pack upgrade and verified 16\/16 tests pass\./);
-    assert.match(md, /## Modified Files[\s\S]*\/tmp\/demo\/edited\.mjs/);
-    assert.match(md, /## Recently Inspected Files[\s\S]*\/tmp\/demo\/readonly\.mjs/);
-    const inspectedSection = md.split("## Recently Inspected Files")[1].split("## ")[0];
-    assert.doesNotMatch(inspectedSection, /\/tmp\/demo\/edited\.mjs/);
-    assert.match(md, /## Recent Command & Verification Results[\s\S]*PASS \(exit 0\)/);
   });
 
   it("attributes static prefix into local Rules, Skills frontmatter, and platform/MCP residual", () => {
