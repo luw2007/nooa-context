@@ -476,6 +476,8 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
     assert.deepEqual(parseNooaSlashCommand("/nooa-context export"), { command: "export", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc new"), { command: "new", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc compact"), { command: "compact", args: "" });
+    assert.deepEqual(parseNooaSlashCommand("/nc /compact"), { command: "compact", args: "" });
+    assert.deepEqual(parseNooaSlashCommand("/nc [/compact](slashCommand;compact)"), { command: "compact", args: "" });
     assert.deepEqual(parseNooaSlashCommand("/nc export"), { command: "export", args: "" });
     assert.equal(parseNooaSlashCommand("请帮我修改 /nooa-context new 的逻辑"), null);
     assert.equal(parseNooaSlashCommand("这里提到 /nc new 但不是指令"), null);
