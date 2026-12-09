@@ -27,13 +27,15 @@ A zero-dependency, cache-safe model-driven context management and quantifiable t
 
 ## Slash Subcommands
 
-Trigger the three Sidecar Hero actions directly from chat at **0 tokens / 0 reads** via `PreInvocation` interception (supports `/nooa-context`, short alias `/nc`, and Antigravity slash-pill syntax; `compact` and `export` auto-copy to the system clipboard on macOS, Windows, and Linux when clipboard utilities are present).
+Trigger the three Sidecar Hero actions directly from chat at **0 model tokens** via `PreInvocation` interception (supports `/nooa-context`, short alias `/nc`, and Antigravity slash-pill syntax; `compact` and `export` auto-copy to the system clipboard on macOS, Windows, and Linux when clipboard utilities are present).
 
 | Command | Short Alias | Sidecar Button | Action |
 | :--- | :--- | :--- | :--- |
 | `/nooa-context new` | `/nc new` | `Relay` | Build zero-inference recovery pack and start a clean new conversation via `ConversationService/CreateConversation` |
-| `/nooa-context compact` | `/nc compact` | `/compact` | Generate and auto-copy a ready-to-run `/compact` command anchored on NOOA archives and duplicate-read diagnostics |
+| `/nooa-context compact` | `/nc compact` | `/compact` | Copy a host `/compact` command with handoff priorities and available NOOA references |
 | `/nooa-context export` | `/nc export` | `Export` | Save and auto-copy the full LSM-merged markdown handoff pack |
+
+The slash hook, Sidecar copy button, and auto-compact runner share one set of summary instructions. Antigravity still owns compression; NOOA only supplies guidance. Relay and export are generated locally without inference: recent user quotes and recorded results point back to the transcript, while checkpoints and archives are historical evidence, not new authorization.
 
 ## Strategy Presets & Configuration
 

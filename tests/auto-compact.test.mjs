@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { evaluatePreInvocation } from "../hooks/pre-invocation.mjs";
+import { buildCompactCommand } from "../lib/context-prompts.mjs";
 import {
-  buildAutoCompactMessage,
   evaluateAutoCompactCandidate,
   getAutoCompactStatePath,
   getSessionAutoCompactState,
@@ -322,7 +322,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
     // Compact command recognition & message builder
     assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>normal message</USER_REQUEST>"), false);
-    assert.ok(buildAutoCompactMessage([{ tag: "m1" }], "zh").startsWith("[/compact](slashCommand;compact)"));
+    assert.ok(buildCompactCommand({ archives: [{ tag: "m1" }], lang: "zh" }).startsWith("[/compact](slashCommand;compact)"));
 
     fs.rmSync(dir, { recursive: true, force: true });
   });

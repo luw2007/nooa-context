@@ -1,5 +1,4 @@
 import {
-  buildAutoCompactMessage,
   evaluateAutoCompactCandidate,
   getAutoCompactStatePath,
   getSessionAutoCompactState,
@@ -12,6 +11,7 @@ import {
   resetAutoCompactSessionState
 } from "../../lib/auto-compact.mjs";
 import { loadNooaConfig } from "../../lib/config.mjs";
+import { buildCompactCommand } from "../../lib/context-prompts.mjs";
 import { resolveRelayScope } from "../../lib/relay.mjs";
 import { listLocalConversations, resolveTranscriptPath } from "../../lib/transcript.mjs";
 import { buildModelTtlIndex, getTtlCachePath } from "../../lib/ttl-estimator.mjs";
@@ -75,11 +75,12 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     inFlight.add(conversationId);
     try {
       let archives = [];
+      let latestCheckpoint = null;
       try {
         archives = store.listArchives({ conversationId, limit: 4 });
+        latestCheckpoint = store.getLatestCheckpoint(conversationId);
       } catch {}
-      const lang = cfg?.lang || "zh";
-      const message = buildAutoCompactMessage(archives, lang);
+      const message = buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: cfg?.lang || "zh" });
 
       if (!isManual) {
         markAutoCompactAttempt(statePath, conversationId, {

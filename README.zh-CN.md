@@ -32,8 +32,10 @@
 | 完整指令 | 短别名 | 对应面板按钮 | 执行动作 |
 | :--- | :--- | :--- | :--- |
 | `/nooa-context new` | `/nc new` | `新开对话` | 本地生成合并历史归档的零推理交接包，并调用 `ConversationService/CreateConversation` 拉起干净新会话 |
-| `/nooa-context compact` | `/nc compact` | `/compact` | 生成并自动复制锚定历史归档标签与重复读取诊断的 `/compact` 指令 |
+| `/nooa-context compact` | `/nc compact` | `/compact` | 复制带交接保留要求和现有 NOOA 回查索引的宿主 `/compact` 指令 |
 | `/nooa-context export` | `/nc export` | `导出` | 导出并自动复制完整的阶段交接文档 |
+
+斜杠钩子、侧边栏复制按钮与自动压缩共用一套摘要指令。压缩仍由 Antigravity 执行，NOOA 只指定优先保留什么。接力与导出在本地生成、不调用模型：近期用户原话和运行结果可回查会话日志，检查点和归档是历史证据，不是新增授权。
 
 ## 策略预设与配置项
 

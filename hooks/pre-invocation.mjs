@@ -14,6 +14,7 @@ import {
   buildSessionTelemetry
 } from "../lib/breakdown.mjs";
 import { loadNooaConfig } from "../lib/config.mjs";
+import { buildCompactCommand, parseNooaSlashCommand } from "../lib/context-prompts.mjs";
 import { archiveConversation, formatRelayTitle, requestRelayViaBridge, resolveRelayScope } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
 import { resolveTranscriptPath } from "../lib/transcript.mjs";
@@ -63,25 +64,6 @@ function copyTextToClipboard(text) {
   return false;
 }
 
-export function parseNooaSlashCommand(lastUserInput) {
-  if (typeof lastUserInput !== "string" || !lastUserInput.trim()) return null;
-  let text = lastUserInput.trim();
-  const reqMatch = text.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
-  if (reqMatch) {
-    text = reqMatch[1].trim();
-  }
-  // Normalize markdown slash-command wrapper e.g. [nooa-context](slashCommand;nooa-context) or [/nooa-context](...)
-  text = text.replace(/[\u200b-\u200d\ufeff]/g, "").trim();
-  text = text.replace(/^\[[/@]?(nooa-context|nc)\]\([^)]*\)/i, "/$1").trim();
-  const cmdMatch = text.match(/^\/(?:nooa-context|nc)(?:\s+(new|relay|compact|export))(?:\s+([\s\S]*))?$/i);
-  if (!cmdMatch) return null;
-  const rawSub = cmdMatch[1].toLowerCase();
-  return {
-    command: rawSub === "relay" ? "new" : rawSub,
-    args: (cmdMatch[2] || "").trim()
-  };
-}
-
 function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, markdown }) {
   if (typeof artifactDirectoryPath === "string" && artifactDirectoryPath.trim()) {
     try {
@@ -104,21 +86,6 @@ function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, ma
   } catch {
     return null;
   }
-}
-
-function buildCompactInstruction(archives, duplicateReads, lang = "en") {
-  const isZh = lang === "zh";
-  const archTagsStr = archives.map((a) => a.tag).slice(0, 4).join(", ") || (isZh ? "无" : "none");
-  const dupNames = (duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
-  const cmdPrefix = "[/compact](slashCommand;compact)";
-  if (isZh) {
-    return dupNames
-      ? `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-      : `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
-  }
-  return dupNames
-    ? `${cmdPrefix} Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
-    : `${cmdPrefix} Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
 }
 
 function detectSlashLang({ optionsLang, cfgLang, rawInput, lastUserInputStep }) {
@@ -266,13 +233,11 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       }) === "zh";
 
     if (parsed.command === "compact") {
-      let duplicateReads = [];
-      if (resolvedPath && telemetry.found && telemetry.turns.length > 0) {
-        const lastTurn = telemetry.turns[telemetry.turns.length - 1];
-        const breakdown = buildRequestBreakdown(resolvedPath, lastTurn?.turnIndex, { config: cfg });
-        duplicateReads = breakdown?.diagnostics?.duplicateReads || [];
-      }
-      const compactCmd = buildCompactInstruction(archives, duplicateReads, isZh ? "zh" : "en");
+      const compactCmd = buildCompactCommand({
+        archives: store.listArchives({ conversationId, limit: 4 }),
+        checkpointId: latestCheckpoint?.id,
+        lang: isZh ? "zh" : "en"
+      });
       const copied = copyFn(compactCmd);
       const text = isZh
         ? [

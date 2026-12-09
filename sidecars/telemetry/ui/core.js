@@ -511,20 +511,6 @@ async function copyTextWithFeedback(btn, text, okLabel = t("已复制", "Copied"
   }
 }
 
-function buildCompactCommand(sessionData, diag) {
-  const archTagsStr = (sessionData?.nooa?.archives || []).map((a) => a.tag).slice(0, 4).join(", ") || t("无", "none");
-  const dupNames = (diag?.duplicateReads || []).map((d) => `${d.basename}×${d.count}`).slice(0, 4).join(", ");
-  const cmdPrefix = "[/compact](slashCommand;compact)";
-  if (state.lang === "en") {
-    return dupNames
-      ? `${cmdPrefix} Preserve goal and verified invariants, fold redundant reads (${dupNames}) based on NOOA archives [${archTagsStr}]`
-      : `${cmdPrefix} Preserve goal and verified invariants based on NOOA archives [${archTagsStr}]`;
-  }
-  return dupNames
-    ? `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}] 折叠冗余读取 (${dupNames})`
-    : `${cmdPrefix} 保留目标与已验证不变量，并依据归档 [${archTagsStr}]`;
-}
-
 function formatCheckpointModalText(cp) {
   if (!cp) return "";
   const p = cp.payload && typeof cp.payload === "object" ? cp.payload : {};

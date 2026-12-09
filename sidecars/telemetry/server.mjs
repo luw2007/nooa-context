@@ -12,6 +12,7 @@ import {
   getStepFullContent
 } from "../../lib/breakdown.mjs";
 import { CONFIG_PRESETS, loadNooaConfig, saveNooaConfig } from "../../lib/config.mjs";
+import { buildCompactCommand } from "../../lib/context-prompts.mjs";
 import { buildGlobalOverview, normalizeGlobalRange } from "../../lib/global-stats.mjs";
 import { archiveConversation, extractConversationTitle, formatRelayTitle, resolveRelayScope, startRelayBridgeWatcher } from "../../lib/relay.mjs";
 import { NooaContextStore } from "../../lib/store.mjs";
@@ -395,7 +396,11 @@ function handleSession(query = {}, hostConversationId = null) {
       presets: Object.values(CONFIG_PRESETS),
       autoCompact,
       archives,
-      latestCheckpoint
+      latestCheckpoint,
+      compactCommand: {
+        en: buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: "en" }),
+        zh: buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: "zh" })
+      }
     }
   };
 }

@@ -109,7 +109,7 @@ function renderHero() {
       .map(({ role, track }) => `${roleName(role)} ${fmtK(track?.totalMissTokens || 0)}`).join(" + ")
     : t("累计未命中令牌", "Total uncached tokens");
   const prefixUnknown = s.sessionMode && s.sessionMode !== "single" && s.staticPrefixTokens == null;
-  const compactCmd = buildCompactCommand(state.session, diag);
+  const compactCmd = nooa.compactCommand?.[state.lang];
 
   const plainStatusMap = {
     cruise: t("热缓存巡航", "Warm Cruise"),
@@ -252,6 +252,7 @@ function renderHero() {
   }
   const heroCompactBtn = document.getElementById("hero-compact-btn");
   if (heroCompactBtn) {
+    heroCompactBtn.disabled = !compactCmd;
     heroCompactBtn.addEventListener("click", (e) => {
       copyTextWithFeedback(e.currentTarget, compactCmd, t("已复制 /compact", "Copied /compact"));
     });

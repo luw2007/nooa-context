@@ -1,4 +1,4 @@
 - Keep conversations append-only; never rewrite or delete middle turns.
 - Ignore `<nooa_context_signal>` mid-transaction or if <= 2 turns remain. Never rush or skip verification.
-- Otherwise archive decisions and `file:line` pointers with `nooa_archive`; delegate multi-file search and trial-and-error debugging.
-- At phase boundaries or after a cold window, call `nooa_checkpoint`: recommend `/compact` for warm same-task continuation; use `relay: true` for a new phase or cold window.
+- Otherwise archive milestone decisions with evidence and `file:line` pointers via `nooa_archive`; delegate multi-file search and trial-and-error debugging. Preserve key user wording, corrections and approval limits; distinguish verified outcomes from open work.
+- At a phase boundary or after a cold window, call `nooa_checkpoint`: offer `/compact` for warm same-task continuation, or relay for a fresh session within the user's scope.

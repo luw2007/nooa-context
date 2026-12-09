@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { buildSessionTelemetry } from "./lib/breakdown.mjs";
 import { loadNooaConfig } from "./lib/config.mjs";
+import { HANDOFF_GUIDANCE, quoteHistory } from "./lib/context-prompts.mjs";
 import { archiveConversation, extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveTranscriptPath } from "./lib/transcript.mjs";
@@ -304,30 +305,30 @@ function renderCheckpointMarkdown(cid, payload, mergedArchives = []) {
   const lines = [
     `# NOOA Context Checkpoint`,
     ``,
+    HANDOFF_GUIDANCE,
+    ``,
     `- **Source Conversation**: \`${cid}\``,
     `- **Created At**: ${new Date().toISOString()}`,
     `- **LSM Merged Archives**: ${mergedArchives.length}`,
     ``,
     `## Goal`,
-    payload.goal,
+    quoteHistory(payload.goal),
     ``,
     `## Verified Invariants`,
-    ...payload.verified_invariants.map((item) => `- ${item}`)
+    quoteHistory(payload.verified_invariants.map((item) => `- ${item}`).join("\n"))
   ];
 
   if (payload.ruled_out.length > 0) {
-    lines.push(``, `## Ruled Out`, ...payload.ruled_out.map((item) => `- ${item}`));
+    lines.push(``, `## Ruled Out`, quoteHistory(payload.ruled_out.map((item) => `- ${item}`).join("\n")));
   }
   if (payload.changed_files.length > 0) {
-    lines.push(``, `## Changed Files`, ...payload.changed_files.map((item) => `- \`${item}\``));
+    lines.push(``, `## Changed Files`, quoteHistory(payload.changed_files.map((item) => `- ${item}`).join("\n")));
   }
   if (mergedArchives.length > 0) {
     lines.push(``, `## Persisted Phase Archives (LSM High-Recall Ledger)`);
     for (const a of mergedArchives) {
-      lines.push(`### \`${a.tag}\` (${a.scope}, ${a.createdAt})`, a.summary);
-      if (Array.isArray(a.rawPointers) && a.rawPointers.length > 0) {
-        lines.push(`- Raw Pointers: ${a.rawPointers.map((p) => `\`${p}\``).join(", ")}`);
-      }
+      const pointers = a.rawPointers.length > 0 ? `\n- Raw Pointers: ${a.rawPointers.map((p) => JSON.stringify(p)).join(", ")}` : "";
+      lines.push(``, quoteHistory(`### ${a.tag} (${a.scope}, ${a.createdAt})\n${a.summary}${pointers}`));
     }
   }
 
@@ -338,10 +339,10 @@ function renderCheckpointMarkdown(cid, payload, mergedArchives = []) {
     lines.push(
       ``,
       `## Retrievable Archive Tags`,
-      ...allTags.map((t) => `- \`${t}\` (retrieve via \`nooa_retrieve(tag="${t}", all_sessions=true)\`)`)
+      ...allTags.map((tag) => `- ${JSON.stringify(tag)}`)
     );
   }
-  lines.push(``, `## Next Action`, payload.next_action);
+  lines.push(``, `## Next Action`, quoteHistory(payload.next_action));
   return lines.join("\n");
 }
 

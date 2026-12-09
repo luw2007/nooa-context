@@ -337,7 +337,7 @@ describe("transcript & breakdown engine", () => {
     assert.equal(updated.turns.length, 3);
   });
 
-  it("builds lossless zero-inference recovery pack separating modified vs inspected files, conclusions, and command results", () => {
+  it("builds a zero-inference recovery pack separating modified files, assistant statements, and command results", () => {
     const packTranscript = writeJsonl("recovery-pack.jsonl", [
       { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>Upgrade recovery pack</USER_REQUEST>" },
       {
@@ -389,7 +389,7 @@ describe("transcript & breakdown engine", () => {
     assert.match(md, /- Invariant: All 16 tests pass/);
     assert.match(md, /- Ruled Out: Polling in loop causes wasted turns/);
     assert.match(md, /- \*\*Next Action\*\*: Run final diff audit/);
-    assert.match(md, /## Latest Assistant Conclusions/);
+    assert.match(md, /## Recent Assistant Statements \(not independently verified\)/);
     assert.match(md, /Completed recovery pack upgrade and verified 16\/16 tests pass\./);
     assert.match(md, /## Modified Files[\s\S]*\/tmp\/demo\/edited\.mjs/);
     assert.match(md, /## Recently Inspected Files[\s\S]*\/tmp\/demo\/readonly\.mjs/);
