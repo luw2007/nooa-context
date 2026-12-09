@@ -1,5 +1,7 @@
 # nooa-context（NOOA Context）
 
+[![CI](https://github.com/luw2007/nooa-context/actions/workflows/ci.yml/badge.svg)](https://github.com/luw2007/nooa-context/actions/workflows/ci.yml) ![Node](https://img.shields.io/badge/node-%3E%3D22.13.0-339933?logo=node.js&logoColor=white) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE) ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+
 [English](./README.md) | 简体中文
 
 面向 **Google Antigravity IDE / Antigravity 2.0** 的零外部依赖、缓存安全型模型自主上下文治理与量化遥测插件，致敬英伟达 **NOOA**（`NVIDIA-NeMo/labs-OO-Agents`）及论文 *"Letting Models Manage Their Own Context: Where We Stand"*（`arXiv:2611.34147`）。
@@ -18,6 +20,21 @@
 - **零前缀缓存击穿**：主会话全程保持只追加（稳态缓存命中率 `>=95%`），在起效门槛以下与冷却退避期内完全静默（返回 `{}`）。
 
 ## 系统架构
+
+```mermaid
+flowchart LR
+  IDE["Antigravity IDE"] -->|"PreInvocation"| Hook["hooks/pre-invocation.mjs"]
+  IDE -->|"MCP stdio"| MCP["server.mjs"]
+  IDE -->|"Aux pane"| Sidecar["sidecars/telemetry/server.mjs"]
+  Hook --> Lib["lib/*.mjs engines"]
+  MCP --> Lib
+  Sidecar --> Lib
+  Lib -->|"read-only"| Transcript[("transcript.jsonl")]
+  Lib --> Store[("nooa-context.db + settings.json")]
+  Hook -.->|"relay"| LS["Local Antigravity language server"]
+  MCP -.->|"relay"| LS
+  Sidecar -.->|"relay"| LS
+```
 
 1. **遥测、多轨识别与动态缓存有效期引擎（`lib/transcript.mjs`、`lib/breakdown.mjs`、`lib/ttl-estimator.mjs`）**：解析 `transcript.jsonl` / `transcript_full.jsonl`，精确还原 `activeContextTokens = input_tokens + cache_read_tokens`、双模型编排（规划轨 / 执行轨）与模型切换归因、基于历史样本加权保序回归（PAV）的分模型缓存有效期自动估算、带行号区间感知的重复文件读取检测，以及按模型窗口上限缩放的五分类与分工具占用拆解。
 2. **右侧辅助栏量化遥测面板（`sidecars/telemetry/`）**：零依赖 Antigravity 侧边栏应用，仅挂载于右侧辅助栏（不占用左侧主导航栏），提供预算概览卡片、实时缓存倒计时胶囊、双轴交互趋势图、百格窗口点阵图、中英文独立界面切换（自动识别系统语言）、五套开源配色方案（自动跟随宿主深浅色主题）、全局与单会话独立策略配置，以及单次请求明细下钻检索。
@@ -47,7 +64,20 @@
 | `balanced`（平衡推荐，默认） | `250K` | `350K` | `50K` | `12K/轮` · `8K` · `8 轮` · `30K` |
 | `relaxed`（长程免扰） | `300K` | `460K` | `80K` | `20K/轮` · `15K` · `12 轮` · `50K` |
 
-支持的环境变量：`NOOA_CTX_MIN_ACTIVE_TOKENS`、`NOOA_CTX_ENVELOPE_TOKENS`、`NOOA_CTX_MODEL_WINDOW`、`NOOA_CTX_DELTA_VAR_TOKENS`、`NOOA_CTX_TOOL_VELOCITY_TOKENS`、`NOOA_CTX_DUP_RECLAIM_TOKENS`、`NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`、`NOOA_CTX_TTL_SECONDS`（`auto` 或秒数）、`NOOA_CTX_COOLDOWN_TURNS`、`NOOA_CTX_MAX_RETRIES`、`NOOA_CTX_CACHE_HIT_WATERMARK_PCT`、`NOOA_CTX_PAUSED`、`NOOA_CTX_LANG`、`NOOA_CTX_DB_PATH`。
+支持的环境变量：`NOOA_CTX_MIN_ACTIVE_TOKENS`、`NOOA_CTX_ENVELOPE_TOKENS`、`NOOA_CTX_MODEL_WINDOW`、`NOOA_CTX_DELTA_VAR_TOKENS`、`NOOA_CTX_TOOL_VELOCITY_TOKENS`、`NOOA_CTX_DUP_RECLAIM_TOKENS`、`NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`、`NOOA_CTX_TTL_SECONDS`（`auto` 或秒数）、`NOOA_CTX_COOLDOWN_TURNS`、`NOOA_CTX_MAX_RETRIES`、`NOOA_CTX_CACHE_HIT_WATERMARK_PCT`、`NOOA_CTX_PAUSED`、`NOOA_CTX_LANG`、`NOOA_CTX_DB_PATH`、`NOOA_CTX_AUTO_ARCHIVE_ON_RELAY`、`NOOA_CTX_AUTO_COMPACT`、`NOOA_CTX_AUTO_COMPACT_MODE`、`NOOA_CTX_AUTO_COMPACT_PROFILE`、`NOOA_CTX_AUTO_COMPACT_MIN_TURNS`、`NOOA_CTX_AUTO_COMPACT_MAX_IDLE_SEC`。
+
+环境变量会覆盖 Sidecar 或 `settings.json` 中的值（优先级：环境变量 > 单会话设置 > 全局 `settings.json` > 默认值）。
+
+- `NOOA_CTX_AUTO_ARCHIVE_ON_RELAY`: 布尔值，默认 `false`；Sidecar 接力成功后归档源会话（仅限全局）。
+- `NOOA_CTX_AUTO_COMPACT`: 布尔值，默认 `false`；启用热窗压缩建议，不会自动发送消息。
+- `NOOA_CTX_AUTO_COMPACT_MODE`: `auto`（默认）或 `manual`。
+- `NOOA_CTX_AUTO_COMPACT_PROFILE`: 仅用于 `auto` 模式，根据缓存 TTL 推算阈值。可选 `aggressive`、`balanced`（默认）或 `conservative`。
+- `NOOA_CTX_AUTO_COMPACT_MIN_TURNS`: 仅用于 `manual` 模式：距上次压缩至少经过的轮数，范围 `1`–`100`，默认 `6`。
+- `NOOA_CTX_AUTO_COMPACT_MAX_IDLE_SEC`: 仅用于 `manual` 模式：仍视为热窗的最长空闲时间，范围 `60`–`86400` 秒，默认 `1800`。
+
+布尔值支持 `true/false/1/0/yes/no/on/off`。
+
+`NOOA_CTX_DB_PATH` 指定 SQLite 数据库路径。未设置时，仅当 `PLUGIN_DATA` 的目录名为 `nooa-context`，才使用 `$PLUGIN_DATA/nooa-context.db`。否则按 `antigravity`、`antigravity-ide`、`antigravity-cli` 顺序查找，使用第一个已存在的 `~/.gemini/<产品>/plugin_data/nooa-context/nooa-context.db`；均不存在时使用 `~/.nooa-context/nooa-context.db`。
 
 ## 致谢与开源鸣谢
 
@@ -79,6 +109,25 @@ npm test
 ```
 
 安装完成后，Antigravity 会自动加载 MCP 工具集（`nooa-context_nooa`）、`PreInvocation` 钩子、技能（`/nooa-context`）以及右侧辅助栏的 `NOOA Context` 遥测面板。
+
+## 排障
+
+- 如果 `node:sqlite` 不可用，请用 `node --version` 检查版本；需使用 Node 22.13.0 或更高版本。
+- 在 Node 22 上，`ExperimentalWarning: SQLite is an experimental feature` 是正常提示。
+- 缺少 FTS5 时，归档检索会自动使用 `LIKE`。
+- 低于 `minActiveTokens`、处于冷却期或设置了 `NOOA_CTX_PAUSED=true` 时，钩子会保持静默。
+- 如果 Sidecar 设置保存后未生效，请检查是否有环境变量覆盖了该设置。
+- Linux 剪贴板需要 `wl-copy`、`xclip` 或 `xsel`。
+- 在浏览器中调试界面：运行 `node sidecars/telemetry/server.mjs`，然后打开 http://127.0.0.1:8766 。可用 `PORT` 更改端口；只接受带该端口的 `127.0.0.1` 或 `localhost` Host 请求头。
+- 要查找数据目录，请参照[配置项](#策略预设与配置项)中 `NOOA_CTX_DB_PATH` 的路径解析顺序；状态文件与数据库位于同一目录。
+
+## 卸载
+
+1. 移除 `~/.gemini/config/plugins/nooa-context`（克隆目录或软链接）。
+2. 如需同时清除数据，可按[配置项](#策略预设与配置项)中的路径解析顺序找到并删除 `nooa-context.db` 所在目录。该目录还包含 `settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 和 `relay-bridge/`。
+3. 重启 Antigravity。
+
+[参与贡献](./CONTRIBUTING.md) / [安全政策](./SECURITY.md) / [更新日志](./CHANGELOG.md)
 
 ## 开源许可
 

@@ -1,5 +1,7 @@
 # nooa-context (NOOA Context)
 
+[![CI](https://github.com/luw2007/nooa-context/actions/workflows/ci.yml/badge.svg)](https://github.com/luw2007/nooa-context/actions/workflows/ci.yml) ![Node](https://img.shields.io/badge/node-%3E%3D22.13.0-339933?logo=node.js&logoColor=white) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE) ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+
 English | [简体中文](./README.zh-CN.md)
 
 A zero-dependency, cache-safe model-driven context management and quantifiable telemetry plugin for **Google Antigravity IDE / Antigravity 2.0**, inspired by NVIDIA's **NOOA** (`NVIDIA-NeMo/labs-OO-Agents`) and *"Letting Models Manage Their Own Context: Where We Stand"* (`arXiv:2611.34147`).
@@ -18,6 +20,21 @@ A zero-dependency, cache-safe model-driven context management and quantifiable t
 - **Zero Prompt Cache Thrashing**: Keeps the main conversation strictly append-only (`>=95%` warm cache hit rate) and stays silent (`{}`) below the active-token floor and during cooldowns.
 
 ## Architecture
+
+```mermaid
+flowchart LR
+  IDE["Antigravity IDE"] -->|"PreInvocation"| Hook["hooks/pre-invocation.mjs"]
+  IDE -->|"MCP stdio"| MCP["server.mjs"]
+  IDE -->|"Aux pane"| Sidecar["sidecars/telemetry/server.mjs"]
+  Hook --> Lib["lib/*.mjs engines"]
+  MCP --> Lib
+  Sidecar --> Lib
+  Lib -->|"read-only"| Transcript[("transcript.jsonl")]
+  Lib --> Store[("nooa-context.db + settings.json")]
+  Hook -.->|"relay"| LS["Local Antigravity language server"]
+  MCP -.->|"relay"| LS
+  Sidecar -.->|"relay"| LS
+```
 
 1. **Telemetry, Multi-Track & Dynamic TTL Engine (`lib/transcript.mjs`, `lib/breakdown.mjs`, `lib/ttl-estimator.mjs`)**: Reads `transcript.jsonl` / `transcript_full.jsonl` to compute exact `activeContextTokens = input_tokens + cache_read_tokens`, per-track Orchestrator (`Plan` / `Exec`) and model-switch attribution, empirical per-model Prompt Cache TTL via recency-weighted PAV survival regression, range-aware duplicate `read_file` detection, and 5-category + per-tool request breakdown scaled against the model window.
 2. **Quantifiable History Sidecar (`sidecars/telemetry/`)**: Zero-dependency Antigravity Sidecar living exclusively in the Right Auxiliary Pane (`AUX_PANE`, keeping the left sidebar clean), rendering a Budget Hero Card, live Cache TTL countdown pill, dual-axis interactive SVG timeline (`Active Context` + `Cache Hit %`), 100-cell window dot matrix, localized English / Chinese UI with automatic locale detection, 5 MIT color palettes with host theme auto-sync, global/per-session strategy presets, and click-to-drill-down Request Anatomy.
@@ -47,7 +64,20 @@ Configurable via Sidecar UI (`POST /api/config`, global or per-session override)
 | `balanced` (default) | `250K` | `350K` | `50K` | `12K/turn` · `8K` · `8 turns` · `30K` |
 | `relaxed` | `300K` | `460K` | `80K` | `20K/turn` · `15K` · `12 turns` · `50K` |
 
-Environment variables: `NOOA_CTX_MIN_ACTIVE_TOKENS`, `NOOA_CTX_ENVELOPE_TOKENS`, `NOOA_CTX_MODEL_WINDOW`, `NOOA_CTX_DELTA_VAR_TOKENS`, `NOOA_CTX_TOOL_VELOCITY_TOKENS`, `NOOA_CTX_DUP_RECLAIM_TOKENS`, `NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`, `NOOA_CTX_TTL_SECONDS` (`auto` or seconds), `NOOA_CTX_COOLDOWN_TURNS`, `NOOA_CTX_MAX_RETRIES`, `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`, `NOOA_CTX_PAUSED`, `NOOA_CTX_LANG`, `NOOA_CTX_DB_PATH`.
+Environment variables: `NOOA_CTX_MIN_ACTIVE_TOKENS`, `NOOA_CTX_ENVELOPE_TOKENS`, `NOOA_CTX_MODEL_WINDOW`, `NOOA_CTX_DELTA_VAR_TOKENS`, `NOOA_CTX_TOOL_VELOCITY_TOKENS`, `NOOA_CTX_DUP_RECLAIM_TOKENS`, `NOOA_CTX_MIN_COLD_RECLAIM_TOKENS`, `NOOA_CTX_TTL_SECONDS` (`auto` or seconds), `NOOA_CTX_COOLDOWN_TURNS`, `NOOA_CTX_MAX_RETRIES`, `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`, `NOOA_CTX_PAUSED`, `NOOA_CTX_LANG`, `NOOA_CTX_DB_PATH`, `NOOA_CTX_AUTO_ARCHIVE_ON_RELAY`, `NOOA_CTX_AUTO_COMPACT`, `NOOA_CTX_AUTO_COMPACT_MODE`, `NOOA_CTX_AUTO_COMPACT_PROFILE`, `NOOA_CTX_AUTO_COMPACT_MIN_TURNS`, `NOOA_CTX_AUTO_COMPACT_MAX_IDLE_SEC`.
+
+Environment variables override Sidecar / `settings.json` values (precedence: env > per-session override > global `settings.json` > defaults).
+
+- `NOOA_CTX_AUTO_ARCHIVE_ON_RELAY`: Boolean, default `false`; archive the source conversation after a successful Sidecar relay (global only).
+- `NOOA_CTX_AUTO_COMPACT`: Boolean, default `false`; enable the Warm-Window Compact Hint (never sends messages).
+- `NOOA_CTX_AUTO_COMPACT_MODE`: `auto` (default) or `manual`.
+- `NOOA_CTX_AUTO_COMPACT_PROFILE`: `aggressive`, `balanced` (default), or `conservative`; `auto` mode only. Thresholds are derived from the cache TTL.
+- `NOOA_CTX_AUTO_COMPACT_MIN_TURNS`: Minimum turns since the last compaction in `manual` mode only: `1`–`100`, default `6`.
+- `NOOA_CTX_AUTO_COMPACT_MAX_IDLE_SEC`: Maximum idle time still treated as warm in `manual` mode only: `60`–`86400` seconds, default `1800`.
+
+Booleans accept `true/false/1/0/yes/no/on/off`.
+
+`NOOA_CTX_DB_PATH` sets the SQLite database path. If unset, the plugin uses `$PLUGIN_DATA/nooa-context.db` only when the basename of `PLUGIN_DATA` is `nooa-context`. Otherwise it uses the first existing `~/.gemini/<product>/plugin_data/nooa-context/nooa-context.db`, checking `antigravity`, `antigravity-ide`, then `antigravity-cli`. If none exists, it uses `~/.nooa-context/nooa-context.db`.
 
 ## Acknowledgements
 
@@ -79,6 +109,25 @@ npm test
 ```
 
 Once installed, Antigravity automatically loads the MCP tools (`nooa-context_nooa`), `PreInvocation` hook, skill (`/nooa-context`), and right-pane telemetry Sidecar (`NOOA Context` in the Auxiliary Pane).
+
+## Troubleshooting
+
+- If `node:sqlite` is unavailable, check `node --version`. Node 22.13.0 or later is required.
+- `ExperimentalWarning: SQLite is an experimental feature` is expected on Node 22.
+- Without FTS5, archive searches automatically use `LIKE`.
+- The hook stays silent below `minActiveTokens`, during cooldown, or when `NOOA_CTX_PAUSED=true`.
+- If a Sidecar setting does not stick, check for an environment variable overriding it.
+- Clipboard support on Linux requires `wl-copy`, `xclip`, or `xsel`.
+- To debug the UI in a browser, run `node sidecars/telemetry/server.mjs` and open http://127.0.0.1:8766. Set `PORT` to change the port. Only `127.0.0.1` and `localhost` Host headers with that port are accepted.
+- To locate the data directory, follow the `NOOA_CTX_DB_PATH` resolution order in [configuration](#strategy-presets--configuration); state is stored beside the database.
+
+## Uninstall
+
+1. Remove `~/.gemini/config/plugins/nooa-context` (the clone directory or the symlink).
+2. To also remove stored data, optionally delete the directory containing `nooa-context.db` (see [configuration](#strategy-presets--configuration)). It also holds `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
+3. Restart Antigravity.
+
+[Contributing](./CONTRIBUTING.md) / [Security](./SECURITY.md) / [Changelog](./CHANGELOG.md)
 
 ## License
 

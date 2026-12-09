@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible problem with nooa-context.
+labels: [bug]
+body:
+  - type: input
+    attributes:
+      label: nooa-context version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Antigravity product and version
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Operating system
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Node version
+      description: Paste the output of `node --version`.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Logs
+      description: Redact transcripts and secrets before posting.
+      render: text
+  - type: checkboxes
+    attributes:
+      label: Existing issues
+      options:
+        - label: I searched existing issues.
+          required: true

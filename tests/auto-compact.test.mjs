@@ -463,7 +463,7 @@ describe("warm-window compact hint engine", () => {
       assert.equal(resetRes.status, 404);
     } finally {
       child.kill();
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 });

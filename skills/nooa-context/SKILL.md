@@ -49,7 +49,13 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 - `NOOA_CTX_CACHE_HIT_WATERMARK_PCT`: Target warm cache hit rate watermark percentage for UI & chart alerts (default: `90`).
 - `NOOA_CTX_PAUSED`: Set `"true"` to mute `PreInvocation` governance signals (default: `false`).
 - `NOOA_CTX_LANG`: Override slash-command & Sidecar UI language (`"en"` or `"zh"`; auto-detected from locale/input when unset).
-- `NOOA_CTX_DB_PATH`: Override SQLite database path (default: `$PLUGIN_DATA/nooa-context.db` or `~/.nooa-context/nooa-context.db`).
+- `NOOA_CTX_DB_PATH`: Set the SQLite database path. If unset, the plugin uses `$PLUGIN_DATA/nooa-context.db` only when the basename of `PLUGIN_DATA` is `nooa-context`. Otherwise it uses the first existing `~/.gemini/<product>/plugin_data/nooa-context/nooa-context.db`, checking `antigravity`, `antigravity-ide`, then `antigravity-cli`. If none exists, it uses `~/.nooa-context/nooa-context.db`.
+- `NOOA_CTX_AUTO_ARCHIVE_ON_RELAY`: Boolean (`true/false/1/0/yes/no/on/off`), default `false`; archive the source conversation after a successful Sidecar relay (global only).
+- `NOOA_CTX_AUTO_COMPACT`: Boolean, default `false`; enable the Warm-Window Compact Hint (never sends messages).
+- `NOOA_CTX_AUTO_COMPACT_MODE`: `auto` (default) or `manual`.
+- `NOOA_CTX_AUTO_COMPACT_PROFILE`: `aggressive`, `balanced` (default), or `conservative`; `auto` mode only. Thresholds are derived from the cache TTL.
+- `NOOA_CTX_AUTO_COMPACT_MIN_TURNS`: Minimum turns since the last compaction in `manual` mode only: `1`–`100`, default `6`.
+- `NOOA_CTX_AUTO_COMPACT_MAX_IDLE_SEC`: Maximum idle time still treated as warm in `manual` mode only: `60`–`86400` seconds, default `1800`.
 
 ## Sidecar Telemetry UI
 

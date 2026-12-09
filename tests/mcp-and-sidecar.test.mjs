@@ -41,7 +41,7 @@ fs.writeFileSync(
 );
 
 after(() => {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 describe("manifests, MCP server, and telemetry sidecar", () => {
@@ -53,6 +53,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     assert.equal(pkg.engines.node, ">=22.13.0");
 
     const pluginManifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "plugin.json"), "utf8"));
+    assert.equal(pluginManifest.version, pkg.version, "plugin.json and package.json versions must match");
     assert.equal(pluginManifest.logo, "assets/logo.svg");
     assert.ok(fs.existsSync(path.join(PLUGIN_DIR, pluginManifest.logo)), "plugin logo SVG must exist");
 
@@ -143,6 +144,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     try {
       const init = await rpc("initialize", { protocolVersion: "2024-11-05" });
       assert.equal(init.result.serverInfo.name, "nooa-context");
+      assert.equal(init.result.serverInfo.version, JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "package.json"), "utf8")).version);
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 
       const ping = await rpc("ping", {});

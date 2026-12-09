@@ -41,7 +41,7 @@ fs.writeFileSync(
 );
 
 after(() => {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 function getFreePort() {
@@ -102,6 +102,10 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
 
       const rootRes = await fetch(`http://127.0.0.1:${port}/`);
       assert.equal(rootRes.status, 200);
+      assert.equal(rootRes.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(rootRes.headers.get("x-frame-options"), "DENY");
+      assert.match(rootRes.headers.get("content-security-policy"), /default-src 'self'/);
+      assert.match(rootRes.headers.get("content-security-policy"), /frame-ancestors 'none'/);
       const html = await rootRes.text();
       assert.match(html, /构成/);
       assert.match(html, /id="tab-delta-btn"/);
@@ -216,6 +220,21 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
         body: JSON.stringify({ preset: "tight" })
       });
       assert.equal(plainTextPost.status, 415);
+
+      const malformedPost = await fetch(`http://127.0.0.1:${port}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{not json"
+      });
+      assert.equal(malformedPost.status, 400);
+
+      const hostStatus = await new Promise((resolve, reject) => {
+        http.get({ host: "127.0.0.1", port, path: "/", headers: { Host: "evil.example" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", reject);
+      });
+      assert.equal(hostStatus, 403);
 
       const cfgPreset = await (
         await fetch(`http://127.0.0.1:${port}/api/config`, {

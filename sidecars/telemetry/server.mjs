@@ -743,6 +743,12 @@ if (isSidecarEnv) {
   await app.run();
 } else {
   const MAX_JSON_BODY_BYTES = 1_048_576;
+  const STANDALONE_SECURITY_HEADERS = Object.freeze({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy":
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  });
   const checkStandaloneWriteGuard = (req, res, activePort) => {
     const origin = req.headers.origin;
     if (origin) {
@@ -771,7 +777,7 @@ if (isSidecarEnv) {
         totalBytes += Buffer.byteLength(chunk, "utf8");
         if (totalBytes > MAX_JSON_BODY_BYTES) {
           req.destroy();
-          reject(new Error("Payload too large"));
+          reject(Object.assign(new Error("Payload too large"), { statusCode: 413 }));
           return;
         }
         raw += chunk;
@@ -780,14 +786,27 @@ if (isSidecarEnv) {
         try {
           resolve(raw.trim() ? JSON.parse(raw) : {});
         } catch {
-          resolve({});
+          reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
         }
       });
       req.on("error", () => resolve({}));
     });
 
+  const sendBodyError = (res, err) => {
+    const status = err?.statusCode === 400 ? 400 : 413;
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: status === 400 ? "Invalid JSON body" : "Payload too large" }));
+  };
+
   const port = parsePositiveInt(process.env.PORT, 8766);
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const server = http.createServer(async (req, res) => {
+    for (const [name, value] of Object.entries(STANDALONE_SECURITY_HEADERS)) res.setHeader(name, value);
+    if (!allowedHosts.has(String(req.headers.host || "").toLowerCase())) {
+      res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Forbidden host");
+      return;
+    }
     const url = new URL(req.url || "/", `http://127.0.0.1:${port}`);
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/global")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...NO_STORE_HEADERS });
@@ -853,9 +872,8 @@ if (isSidecarEnv) {
         const body = await readJsonBody(req);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(handlePostConfig(body)));
-      } catch {
-        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      } catch (err) {
+        sendBodyError(res, err);
       }
       return;
     }
@@ -870,9 +888,8 @@ if (isSidecarEnv) {
         const body = await readJsonBody(req);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(await handleRelay(body)));
-      } catch {
-        res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+      } catch (err) {
+        sendBodyError(res, err);
       }
       return;
     }

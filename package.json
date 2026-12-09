@@ -5,7 +5,8 @@
   "type": "module",
   "main": "./server.mjs",
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" --test-coverage-lines=88 --test-coverage-branches=72 --test-coverage-functions=85 tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -35,7 +36,8 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "README.md",
-    "README.zh-CN.md"
+    "README.zh-CN.md",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "antigravity",

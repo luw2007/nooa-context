@@ -10,6 +10,7 @@ import { NooaContextStore } from "./lib/store.mjs";
 import { analyzeTranscript, resolveFullTranscriptPath, resolveTranscriptPath } from "./lib/transcript.mjs";
 import { formatTtlShort } from "./lib/ttl-estimator.mjs";
 
+const PKG_VERSION = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
 const store = new NooaContextStore();
 let currentSessionId =
   process.env.ANTIGRAVITY_CONVERSATION_ID ||
@@ -574,7 +575,7 @@ rl.on("line", async (line) => {
         sendResponse(id, {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "nooa-context", version: "0.1.0" }
+          serverInfo: { name: "nooa-context", version: PKG_VERSION }
         });
         break;
       }

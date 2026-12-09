@@ -1,5 +1,6 @@
 .DS_Store
 .artideck/
+.polyrun/
 node_modules/
 *.db
 *.db-shm
