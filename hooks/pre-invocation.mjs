@@ -239,16 +239,19 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       }) === "zh";
 
     if (parsed.command === "compact") {
-      const compactCmd = buildCompactCommand({
-        archives: store.listArchives({ conversationId, limit: 4 }),
+      const compactArchives = store.listArchives({ conversationId, limit: 4 });
+      const compactLang = isZh ? "zh" : "en";
+      const nativeCompactCmd = buildCompactCommand({
+        archives: compactArchives,
         checkpointId: latestCheckpoint?.id,
-        lang: isZh ? "zh" : "en"
+        lang: compactLang,
+        format: "plain"
       });
       const bridgedCompact = await requestCompactViaBridge({
         dbPath,
         conversationId,
-        message: compactCmd,
-        lang: isZh ? "zh" : "en"
+        message: nativeCompactCmd,
+        lang: compactLang
       });
       if (bridgedCompact?.ok) {
         const text = isZh
@@ -262,6 +265,12 @@ export async function handleSlashCommand(payload = {}, options = {}) {
             ].join("\n");
         return buildZeroTokenUserMarkdown(text);
       }
+      const compactCmd = buildCompactCommand({
+        archives: compactArchives,
+        checkpointId: latestCheckpoint?.id,
+        lang: compactLang,
+        format: "pill"
+      });
       const copied = copyFn(compactCmd);
       const text = isZh
         ? [

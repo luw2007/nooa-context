@@ -721,7 +721,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       assert.match(bridgedCompact.injectSteps[0].errorMessage.userMessage, /--as-user/);
       assert.equal(receivedReqs[1]?.action, "compact");
       assert.equal(receivedReqs[1]?.conversationId, cid);
-      assert.match(receivedReqs[1]?.message || "", /^\[\/compact\]\(slashCommand;compact\) /);
+      assert.match(receivedReqs[1]?.message || "", /^\/compact /);
 
       const leftover = fs.readdirSync(getRelayBridgeDir(bridgeDb)).filter((f) => f.endsWith(".json"));
       assert.deepEqual(leftover, []);

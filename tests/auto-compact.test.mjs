@@ -505,7 +505,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
       assert.equal(immediate.asUser, true);
       assert.equal(dispatched.length, 1);
       assert.equal(dispatched[0].cid, "conv-trigger-1");
-      assert.match(dispatched[0].msg, /^\[\/compact\]\(slashCommand;compact\) Output only a concise handoff/);
+      assert.match(dispatched[0].msg, /^\/compact Output only a concise handoff/);
 
       const scheduled = runner.scheduleManualCompact(
         { conversationId: "conv-sched-1", message: "[/compact](slashCommand;compact) custom" },
@@ -518,7 +518,7 @@ describe("auto-compact thermal & loop-guard engine", () => {
       await new Promise((r) => setTimeout(r, 80));
       assert.equal(dispatched.length, 2);
       assert.equal(dispatched[1].cid, "conv-sched-1");
-      assert.equal(dispatched[1].msg, "[/compact](slashCommand;compact) custom");
+      assert.equal(dispatched[1].msg, "/compact custom");
     } finally {
       runner.stop();
       store.close();

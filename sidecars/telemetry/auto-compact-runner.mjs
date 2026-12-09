@@ -128,7 +128,9 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
     inFlight.add(conversationId);
     try {
       let message = typeof customMessage === "string" && customMessage.trim() ? customMessage.trim() : "";
-      if (!message) {
+      if (message) {
+        message = message.replace(/^\[\/compact\]\(slashCommand;compact\)(?=\s|$)/i, "/compact");
+      } else {
         let archives = [];
         let latestCheckpoint = null;
         try {
@@ -136,7 +138,12 @@ export function createAutoCompactRunner({ store, fetchLsInteractiveConversations
           latestCheckpoint = store.getLatestCheckpoint(conversationId);
         } catch {}
         const effectiveLang = lang === "zh" || lang === "en" ? lang : (cfg?.lang || "zh");
-        message = buildCompactCommand({ archives, checkpointId: latestCheckpoint?.id, lang: effectiveLang });
+        message = buildCompactCommand({
+          archives,
+          checkpointId: latestCheckpoint?.id,
+          lang: effectiveLang,
+          format: "plain"
+        });
       }
 
       if (!isManual) {
