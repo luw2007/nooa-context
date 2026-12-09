@@ -390,166 +390,204 @@ function renderSettingsModal() {
     updateSettingsMetaDefault();
   }
 
-  bodyEl.innerHTML = `
-    <div class="settings-topbar">
-      ${hasConv ? `
-        <div class="settings-scope-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected="${activeCfgScope === "session"}" data-cfg-scope="session" class="${activeCfgScope === "session" ? "active" : ""}">
-            <span>${t("当前会话", "Session")}</span>${hasSessionOverride ? `<span class="settings-override-dot" title="${t("存在独立覆盖", "Has custom override")}"></span>` : ""}
-          </button>
-          <button type="button" role="tab" aria-selected="${activeCfgScope === "global"}" data-cfg-scope="global" class="${activeCfgScope === "global" ? "active" : ""}">
-            <span>${t("全局默认", "Global")}</span>
-          </button>
-        </div>
-      ` : `<span class="settings-scope-static">${t("全局默认", "Global Default")}</span>`}
-      <button type="button" id="settings-reset-btn" class="settings-reset-btn" ${resetDisabled ? "disabled" : ""} title="${esc(resetTip)}">${resetLabel}</button>
-    </div>
+  const fineField = (id, labelText, inputProps) => h(
+    "div",
+    { class: "fine-field" },
+    h("label", { for: id }, labelText),
+    h("input", { id, type: "number", ...inputProps })
+  );
 
-    ${state.settingsSaveError ? `<div id="env-cfg-status" class="settings-error-bar">${esc(state.settingsSaveError)}</div>` : ""}
-
-    <div class="settings-group">
-      <div class="settings-group-title">
-        <span>${t("治理策略", "Governance Policy")}</span>
-      </div>
-      <div class="preset-grid">
-        ${["tight", "balanced", "relaxed"].map((pid) => `
-          <button type="button" class="preset-card ${activePreset === pid ? "active" : ""}" data-strategy-preset="${pid}" title="${esc(presetMap[pid].tip)}">
-            <span>${esc(presetMap[pid].label)}</span>
-            <span class="preset-sub">${esc(presetMap[pid].sub)}</span>
-          </button>
-        `).join("")}
-      </div>
-      <div class="settings-row">
-        <span class="settings-row-label" title="${esc(ttlTip)}">
-          <span>${t("缓存 TTL", "Cache TTL")}</span>
-          <span class="settings-chip">${esc(ttlBadge)}</span>
-        </span>
-        <div class="settings-seg">
-          <button type="button" data-ttl-mode="auto" class="${curTtlMode === "auto" ? "active" : ""}">${t("自动", "Auto")}</button>
-          <button type="button" data-ttl-mode="manual" data-ttl-opt="300" class="${curTtlMode === "manual" && curTtl <= 600 ? "active" : ""}">5m</button>
-          <button type="button" data-ttl-mode="manual" data-ttl-opt="3600" class="${curTtlMode === "manual" && curTtl > 600 ? "active" : ""}">1h</button>
-        </div>
-      </div>
-      <button type="button" id="settings-fine-toggle" class="settings-disclosure-btn" aria-expanded="${fineOpen}">
-        <span>${t("精细阈值", "Fine Thresholds")}</span>
-        <span class="settings-disclosure-summary">${esc(fineSummary)} ${fineOpen ? "▾" : "▸"}</span>
-      </button>
-      ${fineOpen ? `
-        <div class="fine-grid">
-          <div class="fine-field">
-            <label for="cfg-min-active-k">${t("起效门槛 (K)", "Active Floor (K)")}</label>
-            <input id="cfg-min-active-k" data-cfg-k="minActiveTokens" data-min="0" type="number" min="0" step="10" value="${Math.round(curMinActiveTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-envelope-k">${t("提醒线 (K)", "Notice Line (K)")}</label>
-            <input id="cfg-envelope-k" data-cfg-k="envelopeTokens" data-min="0" type="number" min="0" step="10" value="${Math.round(envTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-delta-k">${t("归档步长 (K)", "Archive Step (K)")}</label>
-            <input id="cfg-delta-k" data-cfg-k="deltaVarTokens" data-min="5" type="number" min="5" step="5" value="${Math.round(curDeltaTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-vel-k">${t("工具增速 (K/轮)", "Tool Vel (K/t)")}</label>
-            <input id="cfg-vel-k" data-cfg-k="toolVelocityTokens" data-min="0" type="number" min="0" step="1" value="${Math.round(curVelTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-dup-k">${t("重复读 (K)", "Dup Read (K)")}</label>
-            <input id="cfg-dup-k" data-cfg-k="dupReclaimTokens" data-min="0" type="number" min="0" step="1" value="${Math.round(curDupTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-cooldown">${t("退避冷却 (轮)", "Cooldown (turns)")}</label>
-            <input id="cfg-cooldown" data-cfg-num="cooldownTurns" data-min="2" data-max="30" type="number" min="2" max="30" step="1" value="${curCooldown}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-cold-k">${t("冷窗冗余 (K)", "Cold Min (K)")}</label>
-            <input id="cfg-cold-k" data-cfg-k="minColdReclaimTokens" data-min="0" type="number" min="0" step="5" value="${Math.round(curColdTok / 1000)}" />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-max-window-k">${t("窗口上限 (K)", "Max Window (K)")}</label>
-            <input id="cfg-max-window-k" data-cfg-k="modelWindowTokens" data-min="32" type="number" min="32" step="50" value="${Math.round(curModelWindowTok / 1000)}" />
-          </div>
-        </div>
-      ` : ""}
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-row">
-        <span class="settings-row-label" title="${esc(acTip)}">
-          <span>${t("热窗压缩建议", "Warm-Window Compact Hint")}</span>
-          ${acChip ? `<span class="settings-chip">${esc(acChip)}</span>` : ""}
-        </span>
-        <button type="button" id="cfg-auto-compact-btn" class="settings-switch" role="switch" aria-checked="${curAutoCompactEnabled}" title="${esc(acTip)}"></button>
-      </div>
-      ${curAutoCompactEnabled ? `
-        <div class="settings-row">
-          <span class="settings-row-label"><span>${t("参数模式", "Mode")}</span></span>
-          <div class="settings-seg">
-            <button type="button" data-ac-mode="auto" aria-pressed="${curAutoCompactMode === "auto"}" class="${curAutoCompactMode === "auto" ? "active" : ""}">${t("自动计算", "Auto")}</button>
-            <button type="button" data-ac-mode="manual" aria-pressed="${curAutoCompactMode === "manual"}" class="${curAutoCompactMode === "manual" ? "active" : ""}">${t("自定义", "Manual")}</button>
-          </div>
-        </div>
-        ${curAutoCompactMode === "auto" ? `
-          <div class="settings-row">
-            <span class="settings-row-label"><span>${t("计算档位", "Profile")}</span></span>
-            <div class="settings-seg">
-              <button type="button" data-ac-profile="aggressive" aria-pressed="${curAutoCompactProfile === "aggressive"}" class="${curAutoCompactProfile === "aggressive" ? "active" : ""}">${t("激进", "Aggressive")}</button>
-              <button type="button" data-ac-profile="balanced" aria-pressed="${curAutoCompactProfile === "balanced"}" class="${curAutoCompactProfile === "balanced" ? "active" : ""}">${t("默认", "Default")}</button>
-              <button type="button" data-ac-profile="conservative" aria-pressed="${curAutoCompactProfile === "conservative"}" class="${curAutoCompactProfile === "conservative" ? "active" : ""}">${t("保守", "Conservative")}</button>
-            </div>
-          </div>
-        ` : ""}
-        <div class="fine-grid">
-          <div class="fine-field">
-            <label for="cfg-ac-min-turns">${t("最小轮数", "Min Turns")}</label>
-            <input id="cfg-ac-min-turns" data-cfg-num="autoCompactMinTurns" data-min="1" data-max="100" type="number" min="1" max="100" step="1" value="${curAutoMinTurns}" ${acInputsDisabled} />
-          </div>
-          <div class="fine-field">
-            <label for="cfg-ac-max-idle-min">${t("最大闲置 (分)", "Max Idle (min)")}</label>
-            <input id="cfg-ac-max-idle-min" data-cfg-min="autoCompactMaxIdleSec" data-min="1" data-max="1440" type="number" min="1" max="1440" step="5" value="${curAutoMaxIdleMin}" ${acInputsDisabled} />
-          </div>
-        </div>
-      ` : ""}
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-group-title">
-        <span>${t("告警与显示", "Alerts & Display")}</span>
-      </div>
-      <div class="settings-row">
-        <label class="settings-row-label" for="cfg-hit-watermark" title="${t("低于水位标黄，掉零标红", "Amber below watermark, red at 0%")}">
-          <span>${t("缓存命中水位 (%)", "Cache Hit Watermark (%)")}</span>
-        </label>
-        <input id="cfg-hit-watermark" class="settings-num-input" data-cfg-num="cacheHitWatermarkPct" data-min="1" data-max="100" type="number" min="1" max="100" step="5" value="${curHitWatermark}" />
-      </div>
-      <div class="settings-row">
-        <span class="settings-row-label" title="${t("暂停当前会话的上下文水位提醒", "Mute context signals for this session")}">
-          <span>${t("本会话提醒静音", "Mute Session Signals")}</span>
-        </span>
-        <button type="button" id="settings-pause-btn" class="settings-switch switch-amber" role="switch" aria-checked="${isPaused}" ${hasConv ? "" : "disabled"}></button>
-      </div>
-      <div class="settings-row">
-        <span class="settings-row-label" title="${t("新开接力会话成功后自动归档原会话", "Auto-archive source conversation after relay succeeds")}">
-          <span>${t("接力自动归档", "Auto-Archive on Relay")}</span>
-        </span>
-        <button type="button" id="cfg-auto-archive-relay-btn" class="settings-switch" role="switch" aria-checked="${curAutoArchiveOnRelay}"></button>
-      </div>
-      <div class="settings-row">
-        <span class="settings-row-label"><span>${t("语言", "Language")}</span></span>
-        <div class="settings-seg">
-          <button type="button" data-settings-lang="zh" class="${state.lang !== "en" ? "active" : ""}">中文</button>
-          <button type="button" data-settings-lang="en" class="${state.lang === "en" ? "active" : ""}">EN</button>
-        </div>
-      </div>
-      <div class="settings-row">
-        <span class="settings-row-label"><span>${t("主题", "Theme")}</span></span>
-        <div class="settings-seg">
-          <button type="button" data-settings-theme="auto" class="${state.themePref === "auto" ? "active" : ""}">${t("跟随", "Auto")}</button>
-          <button type="button" data-settings-theme="light" class="${state.themePref === "light" ? "active" : ""}">${t("浅色", "Light")}</button>
-          <button type="button" data-settings-theme="dark" class="${state.themePref === "dark" ? "active" : ""}">${t("深色", "Dark")}</button>
-        </div>
-      </div>
-    </div>
-  `;
+  mount(
+    bodyEl,
+    h(
+      "div",
+      { class: "settings-topbar" },
+      hasConv
+        ? h(
+          "div",
+          { class: "settings-scope-tabs", role: "tablist" },
+          h(
+            "button",
+            {
+              type: "button",
+              role: "tab",
+              "aria-selected": String(activeCfgScope === "session"),
+              "data-cfg-scope": "session",
+              class: activeCfgScope === "session" ? "active" : null
+            },
+            h("span", null, t("当前会话", "Session")),
+            hasSessionOverride ? h("span", { class: "settings-override-dot", title: t("存在独立覆盖", "Has custom override") }) : null
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              role: "tab",
+              "aria-selected": String(activeCfgScope === "global"),
+              "data-cfg-scope": "global",
+              class: activeCfgScope === "global" ? "active" : null
+            },
+            h("span", null, t("全局默认", "Global"))
+          )
+        )
+        : h("span", { class: "settings-scope-static" }, t("全局默认", "Global Default")),
+      h("button", { type: "button", id: "settings-reset-btn", class: "settings-reset-btn", disabled: resetDisabled, title: resetTip }, resetLabel)
+    ),
+    state.settingsSaveError ? h("div", { id: "env-cfg-status", class: "settings-error-bar" }, state.settingsSaveError) : null,
+    h(
+      "div",
+      { class: "settings-group" },
+      h("div", { class: "settings-group-title" }, h("span", null, t("治理策略", "Governance Policy"))),
+      h(
+        "div",
+        { class: "preset-grid" },
+        ["tight", "balanced", "relaxed"].map((pid) => h(
+          "button",
+          {
+            type: "button",
+            class: `preset-card${activePreset === pid ? " active" : ""}`,
+            "data-strategy-preset": pid,
+            title: presetMap[pid].tip
+          },
+          h("span", null, presetMap[pid].label),
+          h("span", { class: "preset-sub" }, presetMap[pid].sub)
+        ))
+      ),
+      h(
+        "div",
+        { class: "settings-row" },
+        h(
+          "span",
+          { class: "settings-row-label", title: ttlTip },
+          h("span", null, t("缓存 TTL", "Cache TTL")),
+          h("span", { class: "settings-chip" }, ttlBadge)
+        ),
+        h(
+          "div",
+          { class: "settings-seg" },
+          h("button", { type: "button", "data-ttl-mode": "auto", class: curTtlMode === "auto" ? "active" : null }, t("自动", "Auto")),
+          h("button", { type: "button", "data-ttl-mode": "manual", "data-ttl-opt": "300", class: curTtlMode === "manual" && curTtl <= 600 ? "active" : null }, "5m"),
+          h("button", { type: "button", "data-ttl-mode": "manual", "data-ttl-opt": "3600", class: curTtlMode === "manual" && curTtl > 600 ? "active" : null }, "1h")
+        )
+      ),
+      h(
+        "button",
+        { type: "button", id: "settings-fine-toggle", class: "settings-disclosure-btn", "aria-expanded": String(fineOpen) },
+        h("span", null, t("精细阈值", "Fine Thresholds")),
+        h("span", { class: "settings-disclosure-summary" }, `${fineSummary} ${fineOpen ? "▾" : "▸"}`)
+      ),
+      fineOpen
+        ? h(
+          "div",
+          { class: "fine-grid" },
+          fineField("cfg-min-active-k", t("起效门槛 (K)", "Active Floor (K)"), { "data-cfg-k": "minActiveTokens", "data-min": "0", min: "0", step: "10", value: String(Math.round(curMinActiveTok / 1000)) }),
+          fineField("cfg-envelope-k", t("提醒线 (K)", "Notice Line (K)"), { "data-cfg-k": "envelopeTokens", "data-min": "0", min: "0", step: "10", value: String(Math.round(envTok / 1000)) }),
+          fineField("cfg-delta-k", t("归档步长 (K)", "Archive Step (K)"), { "data-cfg-k": "deltaVarTokens", "data-min": "5", min: "5", step: "5", value: String(Math.round(curDeltaTok / 1000)) }),
+          fineField("cfg-vel-k", t("工具增速 (K/轮)", "Tool Vel (K/t)"), { "data-cfg-k": "toolVelocityTokens", "data-min": "0", min: "0", step: "1", value: String(Math.round(curVelTok / 1000)) }),
+          fineField("cfg-dup-k", t("重复读 (K)", "Dup Read (K)"), { "data-cfg-k": "dupReclaimTokens", "data-min": "0", min: "0", step: "1", value: String(Math.round(curDupTok / 1000)) }),
+          fineField("cfg-cooldown", t("退避冷却 (轮)", "Cooldown (turns)"), { "data-cfg-num": "cooldownTurns", "data-min": "2", "data-max": "30", min: "2", max: "30", step: "1", value: String(curCooldown) }),
+          fineField("cfg-cold-k", t("冷窗冗余 (K)", "Cold Min (K)"), { "data-cfg-k": "minColdReclaimTokens", "data-min": "0", min: "0", step: "5", value: String(Math.round(curColdTok / 1000)) }),
+          fineField("cfg-max-window-k", t("窗口上限 (K)", "Max Window (K)"), { "data-cfg-k": "modelWindowTokens", "data-min": "32", min: "32", step: "50", value: String(Math.round(curModelWindowTok / 1000)) })
+        )
+        : null
+    ),
+    h(
+      "div",
+      { class: "settings-group" },
+      h(
+        "div",
+        { class: "settings-row" },
+        h(
+          "span",
+          { class: "settings-row-label", title: acTip },
+          h("span", null, t("热窗压缩建议", "Warm-Window Compact Hint")),
+          acChip ? h("span", { class: "settings-chip" }, acChip) : null
+        ),
+        h("button", { type: "button", id: "cfg-auto-compact-btn", class: "settings-switch", role: "switch", "aria-checked": String(curAutoCompactEnabled), title: acTip })
+      ),
+      curAutoCompactEnabled
+        ? [
+          h(
+            "div",
+            { class: "settings-row" },
+            h("span", { class: "settings-row-label" }, h("span", null, t("参数模式", "Mode"))),
+            h(
+              "div",
+              { class: "settings-seg" },
+              h("button", { type: "button", "data-ac-mode": "auto", "aria-pressed": String(curAutoCompactMode === "auto"), class: curAutoCompactMode === "auto" ? "active" : null }, t("自动计算", "Auto")),
+              h("button", { type: "button", "data-ac-mode": "manual", "aria-pressed": String(curAutoCompactMode === "manual"), class: curAutoCompactMode === "manual" ? "active" : null }, t("自定义", "Manual"))
+            )
+          ),
+          curAutoCompactMode === "auto"
+            ? h(
+              "div",
+              { class: "settings-row" },
+              h("span", { class: "settings-row-label" }, h("span", null, t("计算档位", "Profile"))),
+              h(
+                "div",
+                { class: "settings-seg" },
+                h("button", { type: "button", "data-ac-profile": "aggressive", "aria-pressed": String(curAutoCompactProfile === "aggressive"), class: curAutoCompactProfile === "aggressive" ? "active" : null }, t("激进", "Aggressive")),
+                h("button", { type: "button", "data-ac-profile": "balanced", "aria-pressed": String(curAutoCompactProfile === "balanced"), class: curAutoCompactProfile === "balanced" ? "active" : null }, t("默认", "Default")),
+                h("button", { type: "button", "data-ac-profile": "conservative", "aria-pressed": String(curAutoCompactProfile === "conservative"), class: curAutoCompactProfile === "conservative" ? "active" : null }, t("保守", "Conservative"))
+              )
+            )
+            : null,
+          h(
+            "div",
+            { class: "fine-grid" },
+            fineField("cfg-ac-min-turns", t("最小轮数", "Min Turns"), { "data-cfg-num": "autoCompactMinTurns", "data-min": "1", "data-max": "100", min: "1", max: "100", step: "1", value: String(curAutoMinTurns), disabled: Boolean(acInputsDisabled) }),
+            fineField("cfg-ac-max-idle-min", t("最大闲置 (分)", "Max Idle (min)"), { "data-cfg-min": "autoCompactMaxIdleSec", "data-min": "1", "data-max": "1440", min: "1", max: "1440", step: "5", value: String(curAutoMaxIdleMin), disabled: Boolean(acInputsDisabled) })
+          )
+        ]
+        : null
+    ),
+    h(
+      "div",
+      { class: "settings-group" },
+      h("div", { class: "settings-group-title" }, h("span", null, t("告警与显示", "Alerts & Display"))),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("label", { class: "settings-row-label", for: "cfg-hit-watermark", title: t("低于水位标黄，掉零标红", "Amber below watermark, red at 0%") }, h("span", null, t("缓存命中水位 (%)", "Cache Hit Watermark (%)"))),
+        h("input", { id: "cfg-hit-watermark", class: "settings-num-input", "data-cfg-num": "cacheHitWatermarkPct", "data-min": "1", "data-max": "100", type: "number", min: "1", max: "100", step: "5", value: String(curHitWatermark) })
+      ),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("span", { class: "settings-row-label", title: t("暂停当前会话的上下文水位提醒", "Mute context signals for this session") }, h("span", null, t("本会话提醒静音", "Mute Session Signals"))),
+        h("button", { type: "button", id: "settings-pause-btn", class: "settings-switch switch-amber", role: "switch", "aria-checked": String(isPaused), disabled: !hasConv })
+      ),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("span", { class: "settings-row-label", title: t("新开接力会话成功后自动归档原会话", "Auto-archive source conversation after relay succeeds") }, h("span", null, t("接力自动归档", "Auto-Archive on Relay"))),
+        h("button", { type: "button", id: "cfg-auto-archive-relay-btn", class: "settings-switch", role: "switch", "aria-checked": String(curAutoArchiveOnRelay) })
+      ),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("span", { class: "settings-row-label" }, h("span", null, t("语言", "Language"))),
+        h(
+          "div",
+          { class: "settings-seg" },
+          h("button", { type: "button", "data-settings-lang": "zh", class: state.lang !== "en" ? "active" : null }, "中文"),
+          h("button", { type: "button", "data-settings-lang": "en", class: state.lang === "en" ? "active" : null }, "EN")
+        )
+      ),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("span", { class: "settings-row-label" }, h("span", null, t("主题", "Theme"))),
+        h(
+          "div",
+          { class: "settings-seg" },
+          h("button", { type: "button", "data-settings-theme": "auto", class: state.themePref === "auto" ? "active" : null }, t("跟随", "Auto")),
+          h("button", { type: "button", "data-settings-theme": "light", class: state.themePref === "light" ? "active" : null }, t("浅色", "Light")),
+          h("button", { type: "button", "data-settings-theme": "dark", class: state.themePref === "dark" ? "active" : null }, t("深色", "Dark"))
+        )
+      )
+    )
+  );
 
   // Scope tabs
   bodyEl.querySelectorAll("[data-cfg-scope]").forEach((btn) => {

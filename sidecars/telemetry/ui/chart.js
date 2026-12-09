@@ -28,20 +28,35 @@ function renderChart() {
     trackBar.classList.toggle("hidden", mode !== "orchestrator");
     if (mode === "orchestrator") {
       const tracks = state.session?.summary?.tracks || [];
-      trackBar.innerHTML = [
-        ["planner", roleName("planner"), "plan", "var(--nc-cyan)"],
-        ["executor", roleName("executor"), "exec", "var(--nc-purple)"]
-      ].map(([role, label, cls, dotColor]) => {
-        const track = tracks.find((item) => item.role === role);
-        const timer = trackTimer(track);
-        const isActive = activeFilter === role;
-        const isDimmed = Boolean(activeFilter && activeFilter !== role);
-        const hitText = track?.lastHitPct != null ? `${track.lastHitPct}%` : "--";
-        const tip = track
-          ? `${label} · ${track.model || t("未知模型", "unknown")} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label}（${t("点击筛选，再次点击恢复混合", "Click to filter, click again for mixed")}）`
-          : label;
-        return `<button type="button" data-track="${role}" aria-pressed="${isActive}" class="track-tag track-tag-${cls}${isActive ? " active" : ""}${isDimmed ? " dimmed" : ""}" title="${esc(tip)}"><i class="dot" style="background:${dotColor}"></i><span>${label}</span><span class="mono track-tag-pct">${esc(hitText)}</span></button>`;
-      }).join("");
+      mount(
+        trackBar,
+        [
+          ["planner", roleName("planner"), "plan", "var(--nc-cyan)"],
+          ["executor", roleName("executor"), "exec", "var(--nc-purple)"]
+        ].map(([role, label, cls, dotColor]) => {
+          const track = tracks.find((item) => item.role === role);
+          const timer = trackTimer(track);
+          const isActive = activeFilter === role;
+          const isDimmed = Boolean(activeFilter && activeFilter !== role);
+          const hitText = track?.lastHitPct != null ? `${track.lastHitPct}%` : "--";
+          const tip = track
+            ? `${label} · ${track.model || t("未知模型", "unknown")} · ${fmtK(track.activeTokens)} · ${t("最新", "Last")} ${track.lastHitPct ?? "--"}% / ${t("稳态", "Warm")} ${track.warmHitPct ?? "--"}% · ${timer.label}（${t("点击筛选，再次点击恢复混合", "Click to filter, click again for mixed")}）`
+            : label;
+          return h(
+            "button",
+            {
+              type: "button",
+              "data-track": role,
+              "aria-pressed": String(isActive),
+              class: `track-tag track-tag-${cls}${isActive ? " active" : ""}${isDimmed ? " dimmed" : ""}`,
+              title: tip
+            },
+            h("i", { class: "dot", style: `background:${dotColor}` }),
+            h("span", null, label),
+            h("span", { class: "mono track-tag-pct" }, hitText)
+          );
+        })
+      );
       trackBar.querySelectorAll("[data-track]").forEach((btn) => btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const role = btn.dataset.track;
@@ -49,13 +64,13 @@ function renderChart() {
         renderChart();
       }));
     } else {
-      trackBar.innerHTML = "";
+      mount(trackBar);
     }
   }
   const allTurns = state.session?.turns || [];
   const thresholds = state.session?.thresholds || { envelopeTokens: 350000, ttftCliff: 150000, cacheHitWatermarkPct: 90 };
   if (allTurns.length === 0) {
-    wrap.innerHTML = `<div class="empty">${t("当前会话暂无模型请求记录", "No model requests in this session yet")}</div>`;
+    mount(wrap, h("div", { class: "empty" }, t("当前会话暂无模型请求记录", "No model requests in this session yet")));
     return;
   }
 
@@ -72,16 +87,16 @@ function renderChart() {
   }
 
   if (activeFilter) turns = turns.filter((item) => item.role === activeFilter);
-  const rangeBarHtml = state.chartRange
-    ? `
-      <div class="chart-range-bar">
-        <span class="mono">${t("区间", "Range")}: #${state.chartRange.startTurn}–#${state.chartRange.endTurn} (${turns.length}${t("轮", "t")})</span>
-        <button type="button" id="chart-range-reset-btn">${t("重置区间", "Reset")}</button>
-      </div>
-    `
-    : "";
+  const rangeBarNode = state.chartRange
+    ? h(
+      "div",
+      { class: "chart-range-bar" },
+      h("span", { class: "mono" }, `${t("区间", "Range")}: #${state.chartRange.startTurn}–#${state.chartRange.endTurn} (${turns.length}${t("轮", "t")})`),
+      h("button", { type: "button", id: "chart-range-reset-btn" }, t("重置区间", "Reset"))
+    )
+    : null;
   if (!turns.length) {
-    wrap.innerHTML = `${rangeBarHtml}<div class="empty">${t("此轨道暂无请求", "No requests in this track")}</div>`;
+    mount(wrap, rangeBarNode, h("div", { class: "empty" }, t("此轨道暂无请求", "No requests in this track")));
     wrap.querySelector("#chart-range-reset-btn")?.addEventListener("click", () => {
       state.chartRange = null;
       renderChart();
@@ -134,16 +149,16 @@ function renderChart() {
 
   const yWmNum = yPct(hitWatermark);
   const wmLabelY = yWmNum > padT + 13 ? (yWmNum - 2.5).toFixed(1) : (yWmNum + 9).toFixed(1);
-  const hitWatermarkLine = showHit
-    ? `
-      <line x1="${padL}" y1="${yWmNum.toFixed(1)}" x2="${W - padR}" y2="${yWmNum.toFixed(1)}" stroke="${pal.amber}" stroke-dasharray="4 3" stroke-opacity="0.72" />
-      <text x="${W - padR - 3}" y="${wmLabelY}" fill="${pal.amber}" font-size="8" text-anchor="end">${hitWatermark}%</text>
-    `
-    : "";
+  const hitWatermarkNodes = showHit
+    ? [
+      svgEl("line", { x1: padL, y1: yWmNum.toFixed(1), x2: W - padR, y2: yWmNum.toFixed(1), stroke: pal.amber, "stroke-dasharray": "4 3", "stroke-opacity": "0.72" }),
+      svgEl("text", { x: W - padR - 3, y: wmLabelY, fill: pal.amber, "font-size": "8", "text-anchor": "end" }, `${hitWatermark}%`)
+    ]
+    : [];
 
   const hitSegments = showHit
-    ? turns.map((item, i) => {
-        if (i === 0) return "";
+    ? turns.flatMap((item, i) => {
+        if (i === 0) return [];
         const prev = turns[i - 1];
         const x1 = xFor(i - 1).toFixed(1), y1 = yPct(prev.hitPct).toFixed(1);
         const x2 = xFor(i).toFixed(1), y2 = yPct(item.hitPct).toFixed(1);
@@ -152,13 +167,22 @@ function renderChart() {
         const isBelow = !isZero && item.hitPct < hitWatermark;
         const stroke = isZero ? pal.red : (isBelow ? pal.amber : pal.cyan);
         const sw = isZero ? "1.6" : (isDropBelow ? "1.5" : "1.2");
-        const dash = isZero || isDropBelow ? "" : ' stroke-dasharray="3 2"';
-        const marker = isZero
-          ? `<circle cx="${x2}" cy="${y2}" r="2.5" fill="${pal.red}" />`
-          : (isDropBelow ? `<circle cx="${x2}" cy="${y2}" r="2.2" fill="${pal.amber}" />` : "");
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}"${dash} />${marker}`;
-      }).join("")
-    : "";
+        const segNodes = [
+          svgEl("line", {
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke,
+            "stroke-width": sw,
+            "stroke-dasharray": isZero || isDropBelow ? null : "3 2"
+          })
+        ];
+        if (isZero) segNodes.push(svgEl("circle", { cx: x2, cy: y2, r: "2.5", fill: pal.red }));
+        else if (isDropBelow) segNodes.push(svgEl("circle", { cx: x2, cy: y2, r: "2.2", fill: pal.amber }));
+        return segNodes;
+      })
+    : [];
   const refSpecs = [];
   if (envTok <= 0 || Math.abs(envTok - ttftCliff) >= 1000) {
     refSpecs.push({ val: ttftCliff, label: fmtK(ttftCliff), color: pal.cyan });
@@ -167,72 +191,88 @@ function renderChart() {
     refSpecs.push({ val: envTok, label: fmtK(envTok), color: pal.red });
   }
   const peakIsEnvelope = !state.chartRange && !activeFilter && envTok > 0 && peak === envTok;
-  const refLines = refSpecs.filter((r) => r.val <= peak).map((r) => {
+  const refLines = refSpecs.filter((r) => r.val <= peak).flatMap((r) => {
     const yNum = yTok(r.val);
     const y = yNum.toFixed(1);
-    const label = yNum - padT >= 11
-      ? `<text x="${padL - 3}" y="${yNum + 3}" fill="${r.color}" font-size="8.5" text-anchor="end">${r.label}</text>`
-      : "";
-    return `
-      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${r.color}" stroke-dasharray="3 3" stroke-opacity="0.55" />
-      ${label}
-    `;
-  }).join("");
+    const nodes = [
+      svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: r.color, "stroke-dasharray": "3 3", "stroke-opacity": "0.55" })
+    ];
+    if (yNum - padT >= 11) {
+      nodes.push(svgEl("text", { x: padL - 3, y: yNum + 3, fill: r.color, "font-size": "8.5", "text-anchor": "end" }, r.label));
+    }
+    return nodes;
+  });
 
   const tickIndices = turns.length === 1
     ? [0]
     : [...new Set([0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(r * (turns.length - 1))))];
-  const xTicks = tickIndices.map((idx) => {
+  const xTicks = tickIndices.flatMap((idx) => {
     const x = xFor(idx).toFixed(1);
     const timeLabel = fmtTimeHHMM(turns[idx].createdAt) || `#${turns[idx].turnIndex}`;
     const anchor = turns.length === 1 ? "middle" : (idx === 0 ? "start" : (idx === turns.length - 1 ? "end" : "middle"));
-    return `
-      <line x1="${x}" y1="${padT + plotH}" x2="${x}" y2="${padT + plotH + 3}" stroke="${pal.axis}" />
-      <text x="${x}" y="${padT + plotH + 12}" fill="${pal.muted}" font-size="8.5" text-anchor="${anchor}">${esc(timeLabel)}</text>
-    `;
-  }).join("");
+    return [
+      svgEl("line", { x1: x, y1: padT + plotH, x2: x, y2: padT + plotH + 3, stroke: pal.axis }),
+      svgEl("text", { x, y: padT + plotH + 12, fill: pal.muted, "font-size": "8.5", "text-anchor": anchor }, timeLabel)
+    ];
+  });
 
   const roleColorFor = (role) => role === "planner" ? pal.cyan : (role === "executor" ? pal.purple : pal.muted);
-  const dots = turns.map((item, i) => {
+  const dots = turns.flatMap((item, i) => {
     const { isZeroDrop, isWatermarkDrop } = classifyTurnDrop(item, i);
     const isRedBreak = Boolean(showBreak && isZeroDrop);
     const isYellowDrop = Boolean(showBreak && isWatermarkDrop);
     const isCompact = Boolean(!isRedBreak && !isYellowDrop && item.isCompactionDrop && showCompact);
-    if (!showActiveLine && !isRedBreak && !isYellowDrop && !isCompact) return "";
+    if (!showActiveLine && !isRedBreak && !isYellowDrop && !isCompact) return [];
     const x = xFor(i).toFixed(1), y = yTok(item.activeTokens).toFixed(1);
     const isSel = item.turnIndex === state.selectedTurn;
     const normalFill = mode === "orchestrator" ? roleColorFor(item.role) : pal.normalDot;
     const fill = isRedBreak ? pal.red : (isYellowDrop ? pal.amber : (isCompact ? pal.purple : normalFill));
-    const ring = isSel ? `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="${pal.cyan}" stroke-width="1.8" />` : "";
-    return `${ring}<circle class="turn-dot" data-idx="${i}" data-turn="${item.turnIndex}" cx="${x}" cy="${y}" r="${isSel ? 3.8 : 2.5}" fill="${fill}" />`;
-  }).join("");
+    const dotNodes = [];
+    if (isSel) dotNodes.push(svgEl("circle", { cx: x, cy: y, r: "6", fill: "none", stroke: pal.cyan, "stroke-width": "1.8" }));
+    dotNodes.push(svgEl("circle", {
+      class: "turn-dot",
+      "data-idx": String(i),
+      "data-turn": String(item.turnIndex),
+      cx: x,
+      cy: y,
+      r: isSel ? "3.8" : "2.5",
+      fill
+    }));
+    return dotNodes;
+  });
 
-  const multiPlot = multi ? buildMultiTrackPlot(turns, { mode, activeFilter, xFor, yTok, yPct, padT, plotH, W, padL, padR, pal, showCached, showMiss, showHit, showActiveLine, hitWatermark, roleColorFor }) : "";
+  const multiPlot = multi ? buildMultiTrackPlot(turns, { mode, activeFilter, xFor, yTok, yPct, padT, plotH, W, padL, padR, pal, showCached, showMiss, showHit, showActiveLine, hitWatermark, roleColorFor }) : [];
 
-  wrap.innerHTML = `
-    ${rangeBarHtml}
-    <svg class="chart" id="session-trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="${pal.axis}" />
-      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="${pal.axis}" />
-      ${xTicks}
-      <text x="${padL - 3}" y="${padT + 7}" fill="${peakIsEnvelope ? pal.red : pal.muted}" font-size="8.5" text-anchor="end">${fmtK(Math.round(peak))}</text>
-      <text x="${padL - 3}" y="${padT + plotH}" fill="${pal.muted}" font-size="8.5" text-anchor="end">0</text>
-      <text x="${W - padR + 3}" y="${padT + 7}" fill="${pal.cyan}" fill-opacity="${showHit ? 1 : 0.35}" font-size="8.5">100%</text>
-      <text x="${W - padR + 3}" y="${padT + plotH}" fill="${pal.cyan}" fill-opacity="${showHit ? 1 : 0.35}" font-size="8.5">0%</text>
-      ${refLines}
-      ${hitWatermarkLine}
-      ${multi ? multiPlot : `
-      ${showCached ? `<polygon points="${cacheArea}" fill="${pal.cacheArea}" />` : ""}
-      ${showMiss ? `<polygon points="${uncachedArea}" fill="${pal.uncachedArea}" />` : ""}
-      ${showActiveLine ? `<polyline points="${activePts.join(" ")}" fill="none" stroke="${pal.activeLine}" stroke-width="1.5" />` : ""}
-      ${hitSegments}`}
-      <line id="chart-hover-line" class="chart-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="${pal.cyan}" stroke-opacity="0" />
-      <circle id="chart-hover-ring" class="chart-hover-ring" cx="0" cy="0" r="5.5" fill="none" stroke="${pal.cyan}" stroke-width="1.5" stroke-opacity="0" />
-      ${dots}
-      <rect id="chart-brush-rect" class="chart-brush-rect hidden" x="0" y="${padT}" width="0" height="${plotH}" />
-    </svg>
-    <div id="chart-tooltip" class="chart-tooltip"></div>
-  `;
+  mount(
+    wrap,
+    rangeBarNode,
+    svgEl(
+      "svg",
+      { class: "chart", id: "session-trend-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet" },
+      svgEl("line", { x1: padL, y1: padT, x2: padL, y2: padT + plotH, stroke: pal.axis }),
+      svgEl("line", { x1: padL, y1: padT + plotH, x2: W - padR, y2: padT + plotH, stroke: pal.axis }),
+      xTicks,
+      svgEl("text", { x: padL - 3, y: padT + 7, fill: peakIsEnvelope ? pal.red : pal.muted, "font-size": "8.5", "text-anchor": "end" }, fmtK(Math.round(peak))),
+      svgEl("text", { x: padL - 3, y: padT + plotH, fill: pal.muted, "font-size": "8.5", "text-anchor": "end" }, "0"),
+      svgEl("text", { x: W - padR + 3, y: padT + 7, fill: pal.cyan, "fill-opacity": showHit ? "1" : "0.35", "font-size": "8.5" }, "100%"),
+      svgEl("text", { x: W - padR + 3, y: padT + plotH, fill: pal.cyan, "fill-opacity": showHit ? "1" : "0.35", "font-size": "8.5" }, "0%"),
+      refLines,
+      hitWatermarkNodes,
+      multi
+        ? multiPlot
+        : [
+          showCached ? svgEl("polygon", { points: cacheArea, fill: pal.cacheArea }) : null,
+          showMiss ? svgEl("polygon", { points: uncachedArea, fill: pal.uncachedArea }) : null,
+          showActiveLine ? svgEl("polyline", { points: activePts.join(" "), fill: "none", stroke: pal.activeLine, "stroke-width": "1.5" }) : null,
+          hitSegments
+        ],
+      svgEl("line", { id: "chart-hover-line", class: "chart-hover-line", x1: "0", y1: padT, x2: "0", y2: padT + plotH, stroke: pal.cyan, "stroke-opacity": "0" }),
+      svgEl("circle", { id: "chart-hover-ring", class: "chart-hover-ring", cx: "0", cy: "0", r: "5.5", fill: "none", stroke: pal.cyan, "stroke-width": "1.5", "stroke-opacity": "0" }),
+      dots,
+      svgEl("rect", { id: "chart-brush-rect", class: "chart-brush-rect hidden", x: "0", y: padT, width: "0", height: plotH })
+    ),
+    h("div", { id: "chart-tooltip", class: "chart-tooltip" })
+  );
 
   let suppressDotClick = false;
   wrap.querySelectorAll(".turn-dot").forEach((el) => {
@@ -314,15 +354,32 @@ function renderChart() {
         const clampedLeft = Math.max(78, Math.min(wrapRect.width - 78, rawLeft));
         const placeBelow = rawTop < 58;
         const hitSpanColor = hitRateColor(item.hitPct, hitWatermark);
-        tooltipEl.innerHTML = `
-          <div class="dm-tooltip-head">
-            <i class="dot" style="background:${dotColor}"></i>
-            <span>${t("轮次", "Turn")} #${item.turnIndex}${multi ? ` · ${roleName(item.role)}` : ""}</span>
-            ${exactTime ? `<span class="mono" style="color:var(--nc-cyan);margin-left:3px;">${esc(exactTime)}</span>` : ""}
-          </div>
-          <div class="dm-tooltip-sub">${esc(fmtK(item.activeTokens))} · <span style="color:${hitSpanColor};font-weight:600;">${t("命中", "Hit")} ${esc(item.hitPct)}%${multi && item.prefixRetentionPct != null ? ` (${t("前缀", "Prefix")} ${esc(item.prefixRetentionPct)}%)` : ""}</span> · ${t("增量", "Δ")} ${esc(deltaStr)} · ${t("输出", "Out")} ${esc(fmtK(item.outputTokens))}</div>
-          <div class="dm-tooltip-sub" style="color:var(--nc-text);opacity:0.82;">${esc(item.model || t("未知模型", "unknown"))}${multi && item.transition ? ` · ${esc(localizeTransition(item.transition))}` : ""}</div>
-        `;
+        mount(
+          tooltipEl,
+          h(
+            "div",
+            { class: "dm-tooltip-head" },
+            h("i", { class: "dot", style: `background:${dotColor}` }),
+            h("span", null, `${t("轮次", "Turn")} #${item.turnIndex}${multi ? ` · ${roleName(item.role)}` : ""}`),
+            exactTime ? h("span", { class: "mono", style: "color:var(--nc-cyan);margin-left:3px;" }, exactTime) : null
+          ),
+          h(
+            "div",
+            { class: "dm-tooltip-sub" },
+            `${fmtK(item.activeTokens)} · `,
+            h(
+              "span",
+              { style: `color:${hitSpanColor};font-weight:600;` },
+              `${t("命中", "Hit")} ${item.hitPct}%${multi && item.prefixRetentionPct != null ? ` (${t("前缀", "Prefix")} ${item.prefixRetentionPct}%)` : ""}`
+            ),
+            ` · ${t("增量", "Δ")} ${deltaStr} · ${t("输出", "Out")} ${fmtK(item.outputTokens)}`
+          ),
+          h(
+            "div",
+            { class: "dm-tooltip-sub", style: "color:var(--nc-text);opacity:0.82;" },
+            `${item.model || t("未知模型", "unknown")}${multi && item.transition ? ` · ${localizeTransition(item.transition)}` : ""}`
+          )
+        );
         tooltipEl.style.left = `${clampedLeft.toFixed(1)}px`;
         tooltipEl.style.top = `${rawTop.toFixed(1)}px`;
         tooltipEl.classList.toggle("below", placeBelow);
@@ -429,8 +486,8 @@ function buildMultiTrackPlot(turns, opts) {
         indices: turns.map((_, i) => i)
       }];
 
-  const areaOpacity = isMixedOrch ? ' fill-opacity="0.48"' : "";
-  const barOpacity = isMixedOrch ? ' stroke-opacity="0.55"' : "";
+  const areaOpacity = isMixedOrch ? "0.48" : null;
+  const barOpacity = isMixedOrch ? "0.55" : null;
 
   seriesList.forEach(({ color, indices }) => {
     const runs = [];
@@ -443,16 +500,37 @@ function buildMultiTrackPlot(turns, opts) {
         if (run.length) runs.push(run);
         run = [];
         if (!boundary && showActiveLine) {
-          out.push(`<line x1="${xFor(prevIndex).toFixed(1)}" y1="${yTok(prev.activeTokens).toFixed(1)}" x2="${xFor(i).toFixed(1)}" y2="${yTok(item.activeTokens).toFixed(1)}" stroke="${color}" stroke-width="1.25" stroke-opacity="0.65" stroke-dasharray="4 2.5" />`);
+          out.push(svgEl("line", {
+            x1: xFor(prevIndex).toFixed(1),
+            y1: yTok(prev.activeTokens).toFixed(1),
+            x2: xFor(i).toFixed(1),
+            y2: yTok(item.activeTokens).toFixed(1),
+            stroke: color,
+            "stroke-width": "1.25",
+            "stroke-opacity": "0.65",
+            "stroke-dasharray": "4 2.5"
+          }));
         }
         if (!boundary && showHit) {
           const hitColor = item.hitPct <= 0 ? pal.red : (item.hitPct < hitWatermark ? pal.amber : (isMixedOrch ? color : pal.cyan));
-          out.push(`<line x1="${xFor(prevIndex).toFixed(1)}" y1="${yPct(prev.hitPct).toFixed(1)}" x2="${xFor(i).toFixed(1)}" y2="${yPct(item.hitPct).toFixed(1)}" stroke="${hitColor}" stroke-width="1" stroke-opacity="0.55" stroke-dasharray="2 3" />`);
+          out.push(svgEl("line", {
+            x1: xFor(prevIndex).toFixed(1),
+            y1: yPct(prev.hitPct).toFixed(1),
+            x2: xFor(i).toFixed(1),
+            y2: yPct(item.hitPct).toFixed(1),
+            stroke: hitColor,
+            "stroke-width": "1",
+            "stroke-opacity": "0.55",
+            "stroke-dasharray": "2 3"
+          }));
         }
       }
       if (!isMixedOrch && prev && prev.model !== item.model) {
         const x = ((xFor(prevIndex) + xFor(i)) / 2).toFixed(1);
-        out.push(`<line x1="${x}" y1="${padT}" x2="${x}" y2="${base}" stroke="${pal.muted}" stroke-dasharray="3 3" /><text x="${x}" y="${padT + 10}" fill="${pal.muted}" font-size="10" text-anchor="middle">⇄</text>`);
+        out.push(
+          svgEl("line", { x1: x, y1: padT, x2: x, y2: base, stroke: pal.muted, "stroke-dasharray": "3 3" }),
+          svgEl("text", { x, y: padT + 10, fill: pal.muted, "font-size": "10", "text-anchor": "middle" }, "⇄")
+        );
       }
       run.push(i);
     });
@@ -462,26 +540,35 @@ function buildMultiTrackPlot(turns, opts) {
       const first = group[0], last = group[group.length - 1];
       if (group.length === 1) {
         const item = turns[first], x = xFor(first).toFixed(1), cacheY = yTok(item.cacheReadTokens).toFixed(1), activeY = yTok(item.activeTokens).toFixed(1);
-        if (showCached) out.push(`<line x1="${x}" y1="${base}" x2="${x}" y2="${cacheY}" stroke="${pal.cacheArea}" stroke-width="2.5"${barOpacity} />`);
-        if (showMiss) out.push(`<line x1="${x}" y1="${cacheY}" x2="${x}" y2="${activeY}" stroke="${pal.uncachedArea}" stroke-width="2.5"${barOpacity} />`);
+        if (showCached) out.push(svgEl("line", { x1: x, y1: base, x2: x, y2: cacheY, stroke: pal.cacheArea, "stroke-width": "2.5", "stroke-opacity": barOpacity }));
+        if (showMiss) out.push(svgEl("line", { x1: x, y1: cacheY, x2: x, y2: activeY, stroke: pal.uncachedArea, "stroke-width": "2.5", "stroke-opacity": barOpacity }));
         if (showHit) {
           const hitColor = item.hitPct <= 0 ? pal.red : (item.hitPct < hitWatermark ? pal.amber : (isMixedOrch ? color : pal.cyan));
-          out.push(`<circle cx="${x}" cy="${yPct(item.hitPct).toFixed(1)}" r="2.2" fill="${hitColor}" />`);
+          out.push(svgEl("circle", { cx: x, cy: yPct(item.hitPct).toFixed(1), r: "2.2", fill: hitColor }));
         }
       } else {
         const active = group.map((i) => point(i, "activeTokens")).join(" ");
         const cache = group.map((i) => point(i, "cacheReadTokens")).join(" ");
-        if (showCached) out.push(`<polygon points="${xFor(first).toFixed(1)},${base} ${cache} ${xFor(last).toFixed(1)},${base}" fill="${pal.cacheArea}"${areaOpacity} />`);
-        if (showMiss) out.push(`<polygon points="${active} ${[...group].reverse().map((i) => point(i, "cacheReadTokens")).join(" ")}" fill="${pal.uncachedArea}"${areaOpacity} />`);
-        if (showActiveLine) out.push(`<polyline points="${active}" fill="none" stroke="${color}" stroke-width="${isMixedOrch ? "1.65" : "1.5"}" />`);
+        if (showCached) out.push(svgEl("polygon", { points: `${xFor(first).toFixed(1)},${base} ${cache} ${xFor(last).toFixed(1)},${base}`, fill: pal.cacheArea, "fill-opacity": areaOpacity }));
+        if (showMiss) out.push(svgEl("polygon", { points: `${active} ${[...group].reverse().map((i) => point(i, "cacheReadTokens")).join(" ")}`, fill: pal.uncachedArea, "fill-opacity": areaOpacity }));
+        if (showActiveLine) out.push(svgEl("polyline", { points: active, fill: "none", stroke: color, "stroke-width": isMixedOrch ? "1.65" : "1.5" }));
         if (showHit) group.slice(1).forEach((i, j) => {
           const p = group[j], item = turns[i], prev = turns[p];
           const isZero = item.hitPct <= 0;
           const isDropBelow = !isZero && item.hitPct < hitWatermark && item.hitPct < prev.hitPct;
           const stroke = isZero ? pal.red : (item.hitPct < hitWatermark ? pal.amber : (isMixedOrch ? color : pal.cyan));
           const x2 = xFor(i).toFixed(1), y2 = yPct(item.hitPct).toFixed(1);
-          const marker = isZero ? `<circle cx="${x2}" cy="${y2}" r="2.3" fill="${pal.red}" />` : (isDropBelow ? `<circle cx="${x2}" cy="${y2}" r="2" fill="${pal.amber}" />` : "");
-          out.push(`<line x1="${xFor(p).toFixed(1)}" y1="${yPct(prev.hitPct).toFixed(1)}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${isZero ? "1.6" : "1.2"}"${isZero || isDropBelow ? "" : ' stroke-dasharray="3 2"'} />${marker}`);
+          out.push(svgEl("line", {
+            x1: xFor(p).toFixed(1),
+            y1: yPct(prev.hitPct).toFixed(1),
+            x2,
+            y2,
+            stroke,
+            "stroke-width": isZero ? "1.6" : "1.2",
+            "stroke-dasharray": isZero || isDropBelow ? null : "3 2"
+          }));
+          if (isZero) out.push(svgEl("circle", { cx: x2, cy: y2, r: "2.3", fill: pal.red }));
+          else if (isDropBelow) out.push(svgEl("circle", { cx: x2, cy: y2, r: "2", fill: pal.amber }));
         });
       }
     });
@@ -494,13 +581,17 @@ function buildMultiTrackPlot(turns, opts) {
       const left = i ? (xFor(i - 1) + xFor(i)) / 2 : padL;
       const right = i < turns.length - 1 ? (xFor(i) + xFor(i + 1)) / 2 : W - padR;
       const color = colors[models.indexOf(item.model) % colors.length];
-      out.push(`<rect x="${left.toFixed(1)}" y="${padT}" width="${Math.max(1, right - left).toFixed(1)}" height="3" fill="${color}" fill-opacity="0.65"><title>${esc(item.model)}</title></rect>`);
+      out.push(svgEl(
+        "rect",
+        { x: left.toFixed(1), y: padT, width: Math.max(1, right - left).toFixed(1), height: "3", fill: color, "fill-opacity": "0.65" },
+        svgEl("title", null, item.model)
+      ));
     });
   }
-  return out.join("");
+  return out;
 }
 
-function buildDotMatrixHtml(segments, windowInfo = null) {
+function buildDotMatrixNode(segments, windowInfo = null) {
   const TOTAL_CELLS = 100;
   const activeTokens = segments.reduce((acc, s) => acc + Math.max(0, Number(s.tokens) || 0), 0);
   const maxTokens = Math.max(
@@ -542,25 +633,38 @@ function buildDotMatrixHtml(segments, windowInfo = null) {
     const lbl = segLabel(seg);
     const winPct = seg.windowSharePct ?? (Math.round(((Number(seg.tokens) || 0) / maxTokens) * 1000) / 10);
     for (let i = 0; i < count; i++) {
-      cells.push(
-        `<div class="dm-cell" data-category="${esc(seg.key)}" data-title="${esc(lbl)}" data-tokens="${seg.tokens}" data-pct="${winPct}" data-active-pct="${seg.sharePct}" data-count="${seg.itemCount}" data-color="${seg.color}" style="background:${seg.color}"></div>`
-      );
+      cells.push(h("div", {
+        class: "dm-cell",
+        "data-category": seg.key,
+        "data-title": lbl,
+        "data-tokens": String(seg.tokens),
+        "data-pct": String(winPct),
+        "data-active-pct": String(seg.sharePct),
+        "data-count": String(seg.itemCount),
+        "data-color": seg.color,
+        style: `background:${seg.color}`
+      }));
     }
   }
 
   const freeLbl = t("剩余可用空间", "Free Space");
   for (let i = 0; i < freeCells; i++) {
-    cells.push(
-      `<div class="dm-cell dm-empty" data-category="free_space" data-title="${esc(freeLbl)}" data-tokens="${remainingTokens}" data-pct="${remainingPct}" data-count="0"></div>`
-    );
+    cells.push(h("div", {
+      class: "dm-cell dm-empty",
+      "data-category": "free_space",
+      "data-title": freeLbl,
+      "data-tokens": String(remainingTokens),
+      "data-pct": String(remainingPct),
+      "data-count": "0"
+    }));
   }
 
-  return `
-    <div class="dm-wrap" id="dm-wrap">
-      <div class="dot-matrix" id="dot-matrix">${cells.slice(0, TOTAL_CELLS).join("")}</div>
-      <div class="dm-tooltip hidden" id="dm-tooltip"></div>
-    </div>
-  `;
+  return h(
+    "div",
+    { class: "dm-wrap", id: "dm-wrap" },
+    h("div", { class: "dot-matrix", id: "dot-matrix" }, cells.slice(0, TOTAL_CELLS)),
+    h("div", { class: "dm-tooltip hidden", id: "dm-tooltip" })
+  );
 }
 
 const CARD_REGISTRY = {
@@ -586,7 +690,7 @@ function syncAllCardStates() {
     if (bodyEl) bodyEl.classList.toggle("hidden", collapsed);
     if (btnEl) {
       btnEl.className = "chart-toggle-btn";
-      btnEl.innerHTML = chevronIconSvg();
+      mount(btnEl, chevronIconSvg());
       btnEl.setAttribute("aria-expanded", String(!collapsed));
       const label = collapsed ? t("展开", "Expand") : t("收起", "Collapse");
       btnEl.setAttribute("aria-label", label);

@@ -76,6 +76,17 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     assert.equal(/[\u4e00-\u9fff]/.test(readmeEn), false, "README.md body should be pure English");
     const readmeZh = fs.readFileSync(path.join(PLUGIN_DIR, "README.zh-CN.md"), "utf8");
     assert.match(readmeZh, /\[English\]\(\.\/README\.md\)/);
+
+    // Sidecar UI scripts must use safe DOM APIs (no innerHTML / outerHTML / insertAdjacentHTML / eval)
+    const uiDir = path.join(PLUGIN_DIR, "sidecars", "telemetry", "ui");
+    for (const file of fs.readdirSync(uiDir).filter((f) => f.endsWith(".js"))) {
+      const src = fs.readFileSync(path.join(uiDir, file), "utf8");
+      assert.equal(
+        /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval)\b/.test(src),
+        false,
+        `sidecars/telemetry/ui/${file} must not use unsafe HTML/eval sinks`
+      );
+    }
   });
 
   it("handles MCP stdio lifecycle, all 4 tools, and ConversationService relay", async () => {

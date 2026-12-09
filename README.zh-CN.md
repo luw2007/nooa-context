@@ -77,7 +77,7 @@ flowchart LR
 
 布尔值支持 `true/false/1/0/yes/no/on/off`。
 
-`NOOA_CTX_DB_PATH` 指定 SQLite 数据库路径。未设置时，仅当 `PLUGIN_DATA` 的目录名为 `nooa-context`，才使用 `$PLUGIN_DATA/nooa-context.db`。否则按 `antigravity`、`antigravity-ide`、`antigravity-cli` 顺序查找，使用第一个已存在的 `~/.gemini/<产品>/plugin_data/nooa-context/nooa-context.db`；均不存在时使用 `~/.nooa-context/nooa-context.db`。
+`NOOA_CTX_DB_PATH` 指定 SQLite 数据库路径。未设置时，若 `PLUGIN_DATA` 的目录名匹配本插件 `plugin.json` 的 `name`（或 `nooa-context` / `agy-powertools-mods-nooa-context`），则使用 `$PLUGIN_DATA/nooa-context.db`。否则按 `antigravity`、`antigravity-ide`、`antigravity-cli` 顺序查找，使用第一个已存在的 `~/.gemini/<产品>/plugin_data/<插件目录名>/nooa-context.db`；均不存在时使用 `~/.nooa-context/nooa-context.db`。
 
 ## 致谢与开源鸣谢
 
@@ -121,9 +121,27 @@ npm test
 - 在浏览器中调试界面：运行 `node sidecars/telemetry/server.mjs`，然后打开 http://127.0.0.1:8766 。可用 `PORT` 更改端口；只接受带该端口的 `127.0.0.1` 或 `localhost` Host 请求头。
 - 要查找数据目录，请参照[配置项](#策略预设与配置项)中 `NOOA_CTX_DB_PATH` 的路径解析顺序；状态文件与数据库位于同一目录。
 
+## 运行时范围、权限与网络披露
+
+- **注册的扩展组件**：
+  - **MCP 服务**：`nooa-context_nooa`（`server.mjs`，本地 stdio）。
+  - **钩子（Hook）**：`PreInvocation`（`hooks/pre-invocation.mjs`）。
+  - **侧边栏（Sidecar）**：右侧辅助栏（`AUX_PANE`）遥测面板（`sidecars/telemetry/server.mjs`），前端采用安全 DOM API 渲染（无 `innerHTML` / `eval`）。
+  - **技能与规则**：`/nooa-context`（`skills/nooa-context/SKILL.md`）与 `rules/AGENTS.md`。
+- **只读访问的本地目录**：
+  - Antigravity 会话日志（`~/.gemini/<产品>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`）。
+  - 本地规则与技能前置元数据（`~/.gemini/` 与当前工作区），仅用于静态前缀令牌归因估算。
+  - **绝不修改** `app.asar`、Antigravity 客户端安装文件、`agy-powertools/` 目录文件，也**绝不读取或导出**系统钥匙串与 OAuth 凭据。
+- **写入的本地目录**：
+  - 仅限本插件独立数据目录（`$PLUGIN_DATA`、`~/.gemini/<产品>/plugin_data/<插件ID>/` 或 `~/.nooa-context/`），保存 `nooa-context.db`、`settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 与 `relay-bridge/`。
+- **网络访问**：
+  - **零外网请求**，不连接任何外部域名，不静默下载或执行远程代码。
+  - 仅通过本机回环地址连接本地 Antigravity 语言服务（`ANTIGRAVITY_LS_ADDRESS`），用于会话列表读取、接力新开会话及可选的接力后归档。
+  - 独立运行的 Sidecar 仅监听 `127.0.0.1`，并校验本地 `Host` / `Origin` 请求头。
+
 ## 卸载
 
-1. 移除 `~/.gemini/config/plugins/nooa-context`（克隆目录或软链接）。
+1. 移除 `~/.gemini/config/plugins/nooa-context`（若按伴生插件命名安装，则移除 `~/.gemini/config/plugins/agy-powertools-mods-nooa-context`）。
 2. 如需同时清除数据，可按[配置项](#策略预设与配置项)中的路径解析顺序找到并删除 `nooa-context.db` 所在目录。该目录还包含 `settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 和 `relay-bridge/`。
 3. 重启 Antigravity。
 

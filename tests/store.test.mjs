@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { NooaContextStore } from "../lib/store.mjs";
+import { NooaContextStore, getDefaultDbPath } from "../lib/store.mjs";
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-store-test-"));
 const dbPath = path.join(tmpDir, "test-nooa.db");
@@ -194,5 +194,27 @@ describe("NooaContextStore (SQLite + FTS5)", () => {
     assert.equal(asc.length, 50);
     assert.equal(asc[0].tag, "m-06");
     assert.equal(asc[49].tag, "m-55");
+  });
+
+  it("resolves PLUGIN_DATA for both standalone and companion plugin IDs while rejecting foreign dirs", () => {
+    const prevDb = process.env.NOOA_CTX_DB_PATH;
+    const prevPluginData = process.env.PLUGIN_DATA;
+    try {
+      delete process.env.NOOA_CTX_DB_PATH;
+
+      process.env.PLUGIN_DATA = path.join(tmpDir, "nooa-context");
+      assert.equal(getDefaultDbPath(), path.join(tmpDir, "nooa-context", "nooa-context.db"));
+
+      process.env.PLUGIN_DATA = path.join(tmpDir, "agy-powertools-mods-nooa-context");
+      assert.equal(getDefaultDbPath(), path.join(tmpDir, "agy-powertools-mods-nooa-context", "nooa-context.db"));
+
+      process.env.PLUGIN_DATA = path.join(tmpDir, "agy-powertools");
+      assert.notEqual(getDefaultDbPath(), path.join(tmpDir, "agy-powertools", "nooa-context.db"));
+    } finally {
+      if (prevDb === undefined) delete process.env.NOOA_CTX_DB_PATH;
+      else process.env.NOOA_CTX_DB_PATH = prevDb;
+      if (prevPluginData === undefined) delete process.env.PLUGIN_DATA;
+      else process.env.PLUGIN_DATA = prevPluginData;
+    }
   });
 });

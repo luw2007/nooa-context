@@ -144,20 +144,101 @@ function formatAlertReasons(alertObj) {
   return Array.isArray(alertObj.reasons) ? alertObj.reasons.map(localizeAlertReason) : [];
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function appendChildSafe(parent, child) {
+  if (child == null || child === false || child === true) return;
+  if (Array.isArray(child)) {
+    for (const item of child) appendChildSafe(parent, item);
+    return;
+  }
+  if (child instanceof Node) {
+    parent.appendChild(child);
+    return;
+  }
+  parent.appendChild(document.createTextNode(String(child)));
+}
+
+function applyProps(el, props) {
+  if (!props || typeof props !== "object") return;
+  for (const [key, val] of Object.entries(props)) {
+    if (val == null || val === false) continue;
+    if (key === "style" && typeof val === "object") {
+      for (const [sk, sv] of Object.entries(val)) {
+        if (sv != null && sv !== "") el.style.setProperty(sk, String(sv));
+      }
+    } else if (key === "class" || key === "className") {
+      if (val) el.setAttribute("class", String(val));
+    } else if (key === "checked" && "checked" in el) {
+      el.checked = Boolean(val);
+    } else if (key === "disabled" && "disabled" in el) {
+      el.disabled = Boolean(val);
+    } else if (key === "selected" && "selected" in el) {
+      el.selected = Boolean(val);
+    } else if (key === "value" && "value" in el && !(el instanceof SVGElement)) {
+      el.value = String(val);
+    } else if (val === true) {
+      el.setAttribute(key, "");
+    } else {
+      el.setAttribute(key, String(val));
+    }
+  }
+}
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  applyProps(el, props);
+  appendChildSafe(el, children);
+  return el;
+}
+
+function svgEl(tag, props, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  applyProps(el, props);
+  appendChildSafe(el, children);
+  return el;
+}
+
+function mount(el, ...children) {
+  if (!el) return;
+  const frag = document.createDocumentFragment();
+  appendChildSafe(frag, children);
+  el.replaceChildren(frag);
+}
+
 function langIconSvg() {
-  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h6M5 2v1.5M6.8 3.5c-.4 2.3-1.8 4.2-4.3 5.3M3.3 5.8c.8 1.2 2 2.2 3.5 3"/><path d="M8.5 14l2.7-6.5L14 14M9.4 11.8h3.7"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M2 3.5h6M5 2v1.5M6.8 3.5c-.4 2.3-1.8 4.2-4.3 5.3M3.3 5.8c.8 1.2 2 2.2 3.5 3" }),
+    svgEl("path", { d: "M8.5 14l2.7-6.5L14 14M9.4 11.8h3.7" })
+  );
 }
 
 function refreshIconSvg() {
-  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v3h-3"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M13.5 8a5.5 5.5 0 1 1-1.4-3.7" }),
+    svgEl("path", { d: "M13.5 2.5v3h-3" })
+  );
 }
 
 function settingsIconSvg() {
-  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "13", height: "13", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" }),
+    svgEl("circle", { cx: "12", cy: "12", r: "3" })
+  );
 }
 
 function chevronIconSvg() {
-  return `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "12", height: "12", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M4 10l4-4 4 4" })
+  );
 }
 
 const COLOR_PALETTES = Object.freeze([
@@ -169,17 +250,39 @@ const COLOR_PALETTES = Object.freeze([
 ]);
 
 function paletteIconSvg() {
-  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2a6 6 0 1 0 0 12h1.2a1.6 1.6 0 0 0 1.2-2.7 1.3 1.3 0 0 1 1-2.1h.8A2.8 2.8 0 0 0 15 6.4C15 3.9 11.9 2 8 2z"/><circle cx="5.4" cy="6.4" r=".7" fill="currentColor" stroke="none"/><circle cx="8" cy="5" r=".7" fill="currentColor" stroke="none"/><circle cx="10.7" cy="6.2" r=".7" fill="currentColor" stroke="none"/><circle cx="5.2" cy="9.5" r=".7" fill="currentColor" stroke="none"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.45", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M8 2a6 6 0 1 0 0 12h1.2a1.6 1.6 0 0 0 1.2-2.7 1.3 1.3 0 0 1 1-2.1h.8A2.8 2.8 0 0 0 15 6.4C15 3.9 11.9 2 8 2z" }),
+    svgEl("circle", { cx: "5.4", cy: "6.4", r: ".7", fill: "currentColor", stroke: "none" }),
+    svgEl("circle", { cx: "8", cy: "5", r: ".7", fill: "currentColor", stroke: "none" }),
+    svgEl("circle", { cx: "10.7", cy: "6.2", r: ".7", fill: "currentColor", stroke: "none" }),
+    svgEl("circle", { cx: "5.2", cy: "9.5", r: ".7", fill: "currentColor", stroke: "none" })
+  );
 }
 
 function themeIconSvg(pref) {
   if (pref === "light") {
-    return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>`;
+    return svgEl(
+      "svg",
+      { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "aria-hidden": "true" },
+      svgEl("circle", { cx: "8", cy: "8", r: "3.2" }),
+      svgEl("path", { d: "M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" })
+    );
   }
   if (pref === "dark") {
-    return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.7 5.7 0 1 0 7 7z"/></svg>`;
+    return svgEl(
+      "svg",
+      { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "aria-hidden": "true" },
+      svgEl("path", { d: "M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.7 5.7 0 1 0 7 7z" })
+    );
   }
-  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg>`;
+  return svgEl(
+    "svg",
+    { width: "13", height: "13", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "aria-hidden": "true" },
+    svgEl("circle", { cx: "8", cy: "8", r: "5.5" }),
+    svgEl("path", { d: "M8 2.5a5.5 5.5 0 0 1 0 11z", fill: "currentColor", stroke: "none" })
+  );
 }
 
 function applyStaticI18n() {
@@ -198,7 +301,7 @@ function applyStaticI18n() {
 
   const langBtn = document.getElementById("lang-toggle-btn");
   if (langBtn) {
-    langBtn.innerHTML = langIconSvg();
+    mount(langBtn, langIconSvg());
     langBtn.title = t("当前语言：简体中文（点击切换英文）", "Language: English (Click to switch to Chinese)");
     langBtn.setAttribute("aria-label", langBtn.title);
   }
@@ -206,13 +309,13 @@ function applyStaticI18n() {
   renderPaletteMenu();
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
-    settingsBtn.innerHTML = settingsIconSvg();
+    mount(settingsBtn, settingsIconSvg());
     settingsBtn.title = t("设置（水位线、策略与阈值）", "Settings (Watermark, Policy & Thresholds)");
     settingsBtn.setAttribute("aria-label", settingsBtn.title);
   }
   const refreshBtn = document.getElementById("refresh-btn");
   if (refreshBtn) {
-    refreshBtn.innerHTML = refreshIconSvg();
+    mount(refreshBtn, refreshIconSvg());
     refreshBtn.title = t("刷新", "Refresh");
     refreshBtn.setAttribute("aria-label", refreshBtn.title);
   }
@@ -242,11 +345,24 @@ function applyStaticI18n() {
       ["break", "var(--nc-red)", "中断", "Break", "掉零标红，低于水位下降标黄", "Red at 0%, amber on drops below watermark"],
       ["compact", "var(--nc-purple)", "压缩", "Compact", "", ""]
     ];
-    sessionLegend.innerHTML = items.map(([key, color, zh, en, tipZh, tipEn]) => {
-      const on = f[key] !== false;
-      const tipAttr = tipZh ? ` title="${esc(t(tipZh, tipEn))}"` : "";
-      return `<button type="button" class="legend-item${on ? "" : " inactive"}" data-series="${key}" aria-pressed="${on}"${tipAttr}><i class="dot" style="background:${color}"></i>${t(zh, en)}</button>`;
-    }).join("");
+    mount(
+      sessionLegend,
+      items.map(([key, color, zh, en, tipZh, tipEn]) => {
+        const on = f[key] !== false;
+        return h(
+          "button",
+          {
+            type: "button",
+            class: `legend-item${on ? "" : " inactive"}`,
+            "data-series": key,
+            "aria-pressed": String(on),
+            title: tipZh ? t(tipZh, tipEn) : null
+          },
+          h("i", { class: "dot", style: `background:${color}` }),
+          t(zh, en)
+        );
+      })
+    );
   }
 
   setText("tab-compose-btn", "构成", "Mix");
@@ -266,11 +382,12 @@ function applyStaticI18n() {
   setText("global-chart-title", "跨会话峰值与命中", "Cross-Session Peak & Hit");
   const globalLegend = document.getElementById("global-chart-legend");
   if (globalLegend) {
-    globalLegend.innerHTML = `
-      <span><i class="dot" style="background:var(--nc-cyan)"></i>${t("增量归档", "Archived")}</span>
-      <span><i class="dot" style="background:var(--nc-amber)"></i>${t("超提醒线", "Over Notice")}</span>
-      <span><i class="dot" style="background:var(--nc-green)"></i>${t("稳态命中", "Warm Hit")}</span>
-    `;
+    mount(
+      globalLegend,
+      h("span", null, h("i", { class: "dot", style: "background:var(--nc-cyan)" }), t("增量归档", "Archived")),
+      h("span", null, h("i", { class: "dot", style: "background:var(--nc-amber)" }), t("超提醒线", "Over Notice")),
+      h("span", null, h("i", { class: "dot", style: "background:var(--nc-green)" }), t("稳态命中", "Warm Hit"))
+    );
   }
   setText("global-detail-title", "会话巡检", "Sessions");
   setText("gtab-compare-btn", "对比", "Compare");
@@ -328,7 +445,7 @@ function syncAppearanceBtn() {
     : state.themePref === "light"
       ? t("浅色", "Light")
       : t("深色", "Dark");
-  btn.innerHTML = paletteIconSvg();
+  mount(btn, paletteIconSvg());
   btn.title = t(`外观：${modeLabel} · ${curPal.zh} · 点击切换`, `Appearance: ${modeLabel} · ${curPal.en} · Click to switch`);
   btn.setAttribute("aria-label", btn.title);
 }
@@ -362,29 +479,57 @@ function renderPaletteMenu() {
     ["light", "浅色", "Light"],
     ["dark", "深色", "Dark"]
   ];
-  menu.innerHTML = `
-    <div class="theme-mode-row" role="group" aria-label="${t("外观模式", "Theme Mode")}">
-      ${modes.map(([pref, zh, en]) => {
+  mount(
+    menu,
+    h(
+      "div",
+      { class: "theme-mode-row", role: "group", "aria-label": t("外观模式", "Theme Mode") },
+      modes.map(([pref, zh, en]) => {
         const active = state.themePref === pref;
-        return `<button type="button" class="theme-mode-btn${active ? " active" : ""}" aria-pressed="${active}" data-theme-pref="${pref}">${themeIconSvg(pref)}<span>${t(zh, en)}</span></button>`;
-      }).join("")}
-    </div>
-    <div class="palette-menu-head">
-      <span>${t("配色方案", "Color Palette")}</span>
-      <span class="mono">${t("开源配色", "MIT")}</span>
-    </div>
-    ${COLOR_PALETTES.map((p) => {
+        return h(
+          "button",
+          {
+            type: "button",
+            class: `theme-mode-btn${active ? " active" : ""}`,
+            "aria-pressed": String(active),
+            "data-theme-pref": pref
+          },
+          themeIconSvg(pref),
+          h("span", null, t(zh, en))
+        );
+      })
+    ),
+    h(
+      "div",
+      { class: "palette-menu-head" },
+      h("span", null, t("配色方案", "Color Palette")),
+      h("span", { class: "mono" }, t("开源配色", "MIT"))
+    ),
+    COLOR_PALETTES.map((p) => {
       const active = p.id === state.palette;
-      const swatches = p[modeKey].map((hex) => `<i class="palette-swatch" style="background:${hex}"></i>`).join("");
-      return `<button type="button" class="palette-opt${active ? " active" : ""}" role="menuitemradio" aria-checked="${active}" data-palette-id="${p.id}">
-        <span class="palette-opt-left">
-          <span class="palette-swatches">${swatches}</span>
-          <span>${esc(t(p.zh, p.en))}</span>
-        </span>
-        <span class="palette-check">${active ? "✓" : ""}</span>
-      </button>`;
-    }).join("")}
-  `;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: `palette-opt${active ? " active" : ""}`,
+          role: "menuitemradio",
+          "aria-checked": String(active),
+          "data-palette-id": p.id
+        },
+        h(
+          "span",
+          { class: "palette-opt-left" },
+          h(
+            "span",
+            { class: "palette-swatches" },
+            p[modeKey].map((hex) => h("i", { class: "palette-swatch", style: `background:${hex}` }))
+          ),
+          h("span", null, t(p.zh, p.en))
+        ),
+        h("span", { class: "palette-check" }, active ? "✓" : "")
+      );
+    })
+  );
   menu.querySelectorAll("[data-theme-pref]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -527,14 +672,6 @@ function formatCheckpointModalText(cp) {
     archiveTags.length ? `${t("[关联归档标签]", "[Archive Tags]")}\n${archiveTags.join(", ")}` : "",
     nextAction ? `${t("[下一步行动]", "[Next Action]")}\n${nextAction}` : ""
   ].filter(Boolean).join("\n\n");
-}
-
-function esc(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function fmtK(n) {

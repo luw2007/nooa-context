@@ -77,9 +77,30 @@ function renderHero() {
   const acWarmReady = Boolean(ac?.enabled && ac?.eligible && ac?.state === "warm_window");
   const acStatusPill = ac?.enabled
     ? (acWarmReady
-      ? `<span class="switch-badge" style="border-color:rgba(245,158,11,0.5);color:var(--nc-amber);" title="${t(`热窗建议压缩 · 热度 ${ac.warmthScore}% · 余约 ${fmtTtlShort(ac.remainingWarmSec || 0)} · 窗 ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`, `Warm compact hint · warmth ${ac.warmthScore}% · ~${fmtTtlShort(ac.remainingWarmSec || 0)} left · ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`)}">${t("热窗建议压缩", "Warm Compact")}</span>`
-      : `<span class="switch-badge" title="${t(`热窗压缩建议已开 · 状态 ${ac.state} (${ac.reason}) · 热度 ${ac.warmthScore}%`, `Warm compact hint on · ${ac.state} (${ac.reason}) · warmth ${ac.warmthScore}%`)}">${t("热窗提示", "Warm Hint")}</span>`)
-    : "";
+      ? h(
+        "span",
+        {
+          class: "switch-badge",
+          style: "border-color:rgba(245,158,11,0.5);color:var(--nc-amber);",
+          title: t(
+            `热窗建议压缩 · 热度 ${ac.warmthScore}% · 余约 ${fmtTtlShort(ac.remainingWarmSec || 0)} · 窗 ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`,
+            `Warm compact hint · warmth ${ac.warmthScore}% · ~${fmtTtlShort(ac.remainingWarmSec || 0)} left · ${fmtTtlShort(ac.triggerIdleSec)}-${fmtTtlShort(ac.coldCutoffSec)}`
+          )
+        },
+        t("热窗建议压缩", "Warm Compact")
+      )
+      : h(
+        "span",
+        {
+          class: "switch-badge",
+          title: t(
+            `热窗压缩建议已开 · 状态 ${ac.state} (${ac.reason}) · 热度 ${ac.warmthScore}%`,
+            `Warm compact hint on · ${ac.state} (${ac.reason}) · warmth ${ac.warmthScore}%`
+          )
+        },
+        t("热窗提示", "Warm Hint")
+      ))
+    : null;
   const isPaused = Boolean(cfgObj.paused);
   const staticPrefix = Number(s.staticPrefixTokens) || 0;
   const prefixPb = s.prefixBreakdown || null;
@@ -136,88 +157,213 @@ function renderHero() {
     ? "var(--nc-muted)"
     : hitRateColor(hitVal, curHitWatermark);
 
-  const ICON_COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H3.7A1.2 1.2 0 0 0 2.5 3.7v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8"/></svg>`;
-  const ICON_RELAY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5"/><path d="M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3"/></svg>`;
-  const ICON_EXPORT = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9 2.5v3.5h3.5M5.5 9h5M5.5 11.5h3.5"/></svg>`;
+  const makeCopyIcon = () => svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("rect", { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.4" }),
+    svgEl("path", { d: "M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H3.7A1.2 1.2 0 0 0 2.5 3.7v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" })
+  );
+  const makeRelayIcon = () => svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M9.5 2.5h4v4M13.5 2.5L7.5 8.5" }),
+    svgEl("path", { d: "M12.5 9.2v3.3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.3" })
+  );
+  const makeExportIcon = () => svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svgEl("path", { d: "M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z" }),
+    svgEl("path", { d: "M9 2.5v3.5h3.5M5.5 9h5M5.5 11.5h3.5" })
+  );
 
   const relayRec = Boolean(effectiveColdOpportunity || reg.unackedOverEnvelope || reg.envelopeExceeded);
   const compactRec = Boolean(acWarmReady || (!relayRec && diag && diag.issueCount > 0 && effectiveRegimeKey === "storm"));
   const relayCls = relayRec ? "btn-rec" : "";
   const compactCls = compactRec ? "btn-rec" : "";
 
-  document.getElementById("hero-card").innerHTML = `
-    <div class="section-head" id="hero-card-head" style="margin-bottom:5px;">
-      <span class="section-title" style="display:inline-flex;align-items:center;gap:6px;">
-        <span>${t("当前上下文", "Context")}</span>
-        ${acStatusPill}
-        ${s.sessionMode === "model_switch" ? `<span class="switch-badge" title="${esc(last?.model || "")}">${esc(shortModelName(last?.model))} · ⇄ ${esc(s.manualSwitchCount || 0)}</span>` : ""}
-        ${(s.cacheBreakCount || 0) > 0 ? `<button id="jump-break-btn" class="env-preset-btn" style="border-color:rgba(244,63,94,0.45);color:var(--nc-red);" title="${t("点击跳转到最近一次缓存中断", "Jump to latest cache break")}">${t("中断", "Breaks")} ${esc(s.cacheBreakCount)}</button>` : ""}
-      </span>
-      <span style="display:inline-flex;gap:4px;align-items:center;">
-        <button id="toggle-pause-btn" class="env-preset-btn" style="${isPaused ? "border-color:var(--nc-amber);color:var(--nc-amber);" : ""}" title="${isPaused ? t("恢复提醒", "Resume signals") : t("暂停提醒", "Pause signals")}">${isPaused ? t("已静音", "Paused") : t("静音", "Mute")}</button>
-        <button id="open-settings-btn" class="policy-status-btn" type="button" title="${t("点击打开设置", "Open settings")}">${esc(presetBadgeLabel)}${hasSessionOverride ? "*" : ""}</button>
-      </span>
-    </div>
-    <div id="hero-card-body" class="card-body-wrap hero-compact-body">
-      ${acWarmReady ? `
-        <div class="ac-warm-banner" role="status">
-          <div class="ac-warm-text">
-            <strong>${t(`热窗建议压缩 · 缓存仍热（余约 ${fmtTtlShort(ac.remainingWarmSec || 0)}）`, `Warm Window Ready · Cache Hot (~${fmtTtlShort(ac.remainingWarmSec || 0)} left)`)}</strong>
-            <span>${t(`当前 ${fmtK(ac.activeTokens)} · 已走 ${ac.turnsSinceLastCompact} 轮，趁热复制 /compact 粘贴执行，或直接新开对话`, `${fmtK(ac.activeTokens)} active · ${ac.turnsSinceLastCompact} turns since compact; copy /compact while warm or Relay`)}</span>
-          </div>
-          <div class="ac-warm-actions">
-            <button type="button" id="ac-banner-compact-btn" class="env-preset-btn" ${compactCmd ? "" : "disabled"}>${t("复制 /compact", "Copy /compact")}</button>
-            <button type="button" id="ac-banner-relay-btn" class="env-preset-btn">${t("新开对话", "Relay")}</button>
-          </div>
-        </div>
-      ` : ""}
-      <div class="hero-main-grid">
-        <div class="hero-primary-col">
-          <div class="kpi-row">
-            <span><span class="kpi-val mono" style="color:${ctxColor};">${esc(fmtK(active))}</span> <span class="muted mono" style="font-size:10.5px;">/ ${esc(fmtK(Math.round(cap)))}</span></span>
-            <span class="mono" style="font-size:15px;font-weight:700;color:${hitColor};" title="${t(`缓存命中率水位线: ${curHitWatermark}%（5 级色阶平滑过渡）`, `Cache hit watermark: ${curHitWatermark}% (5-tier scale)`)}">${esc(hitVal)}% <span style="font-size:9.5px;font-weight:400;color:var(--nc-muted);">${t("命中", "Hit")}</span></span>
-          </div>
-          <div class="budget-wrap">
-            <div style="width:${cacheW}%;background:var(--nc-green)"></div>
-            <div style="width:${uncachedW}%;background:var(--nc-amber)"></div>
-            <div class="budget-tick" style="left:${ttftPos}%" title="${t("150K 拐点", "150K Cliff")}"></div>
-            ${envPos ? `<div class="budget-tick" style="left:${envPos}%;background:var(--nc-red)" title="${t(`提醒线: ${esc(fmtK(envTok))}`, `Notice: ${esc(fmtK(envTok))}`)}"></div>` : ""}
-          </div>
-          <div class="budget-labels mono">
-            <span>0</span>
-            <span>${t("150K 拐点", "150K Cliff")}</span>
-            ${envTok > 0 ? `<span style="color:var(--nc-red)">${t("提醒", "Notice")} ${esc(fmtK(envTok))}</span>` : `<span>${t("提醒关", "Notice Off")}</span>`}
-            <span>${esc(fmtK(Math.round(cap)))}</span>
-          </div>
-        </div>
-        <div class="hero-side-col">
-          <div class="micro-grid hero-micro-grid">
-            <div class="micro-box" title="${esc(warmHitTip)}">
-              <div class="micro-k">${t("缓存命中率", "Cache Hit")}</div>
-              <div class="micro-v" style="color:${warmHitColor}">${esc(warmHitVal)}%</div>
-            </div>
-            <div class="micro-box" title="${esc(missTip)}">
-              <div class="micro-k">${t("累计未命中", "Total Miss")}</div>
-              <div class="micro-v" style="color:${missColor}">${esc(fmtK(missTotal))}</div>
-            </div>
-            <div class="micro-box" title="${t(`静态前缀 ${staticPrefixPct}%${prefixSplitTip}`, `Static prefix ${staticPrefixPct}%${prefixSplitTip}`)}">
-              <div class="micro-k">${t("静态前缀", "Prefix")}</div>
-              <div class="micro-v">${prefixUnknown ? "—" : `${esc(fmtK(staticPrefix))}`} <span style="font-size:9.5px;font-weight:400;color:var(--nc-muted);">${prefixUnknown ? "" : `(${staticPrefixPct}%)`}</span></div>
-            </div>
-            <div class="micro-box" title="${t("步均增量", "Avg growth/turn")}">
-              <div class="micro-k">${t("步均增长", "Avg/Turn")}</div>
-              <div class="micro-v">+${esc(fmtK(burnRate))}</div>
-            </div>
-          </div>
-          <div class="action-strip">
-            <button id="hero-relay-btn" class="${relayCls}" title="${t("基于当前进度新开干净对话 (/nooa-context new)", "Start clean relay session (/nooa-context new)")}">${ICON_RELAY}<span class="btn-label">${t("新开对话", "Relay")}</span></button>
-            <button id="hero-compact-btn" class="${compactCls}" title="${t("复制 /compact 指令 (/nooa-context compact)", "Copy /compact command (/nooa-context compact)")}">${ICON_COPY}<span class="btn-label">/compact</span></button>
-            <button id="action-view-pack" class="btn-ghost" title="${t("导出零推理交接摘要 (/nooa-context export)", "Export handoff pack (/nooa-context export)")}">${ICON_EXPORT}<span class="btn-label">${t("导出", "Export")}</span></button>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
+  mount(
+    document.getElementById("hero-card"),
+    h(
+      "div",
+      { class: "section-head", id: "hero-card-head", style: "margin-bottom:5px;" },
+      h(
+        "span",
+        { class: "section-title", style: "display:inline-flex;align-items:center;gap:6px;" },
+        h("span", null, t("当前上下文", "Context")),
+        acStatusPill,
+        s.sessionMode === "model_switch"
+          ? h("span", { class: "switch-badge", title: last?.model || "" }, `${shortModelName(last?.model)} · ⇄ ${s.manualSwitchCount || 0}`)
+          : null,
+        (s.cacheBreakCount || 0) > 0
+          ? h(
+            "button",
+            {
+              id: "jump-break-btn",
+              class: "env-preset-btn",
+              style: "border-color:rgba(244,63,94,0.45);color:var(--nc-red);",
+              title: t("点击跳转到最近一次缓存中断", "Jump to latest cache break")
+            },
+            `${t("中断", "Breaks")} ${s.cacheBreakCount}`
+          )
+          : null
+      ),
+      h(
+        "span",
+        { style: "display:inline-flex;gap:4px;align-items:center;" },
+        h(
+          "button",
+          {
+            id: "toggle-pause-btn",
+            class: "env-preset-btn",
+            style: isPaused ? "border-color:var(--nc-amber);color:var(--nc-amber);" : null,
+            title: isPaused ? t("恢复提醒", "Resume signals") : t("暂停提醒", "Pause signals")
+          },
+          isPaused ? t("已静音", "Paused") : t("静音", "Mute")
+        ),
+        h(
+          "button",
+          {
+            id: "open-settings-btn",
+            class: "policy-status-btn",
+            type: "button",
+            title: t("点击打开设置", "Open settings")
+          },
+          `${presetBadgeLabel}${hasSessionOverride ? "*" : ""}`
+        )
+      )
+    ),
+    h(
+      "div",
+      { id: "hero-card-body", class: "card-body-wrap hero-compact-body" },
+      acWarmReady
+        ? h(
+          "div",
+          { class: "ac-warm-banner", role: "status" },
+          h(
+            "div",
+            { class: "ac-warm-text" },
+            h("strong", null, t(`热窗建议压缩 · 缓存仍热（余约 ${fmtTtlShort(ac.remainingWarmSec || 0)}）`, `Warm Window Ready · Cache Hot (~${fmtTtlShort(ac.remainingWarmSec || 0)} left)`)),
+            h("span", null, t(`当前 ${fmtK(ac.activeTokens)} · 已走 ${ac.turnsSinceLastCompact} 轮，趁热复制 /compact 粘贴执行，或直接新开对话`, `${fmtK(ac.activeTokens)} active · ${ac.turnsSinceLastCompact} turns since compact; copy /compact while warm or Relay`))
+          ),
+          h(
+            "div",
+            { class: "ac-warm-actions" },
+            h("button", { type: "button", id: "ac-banner-compact-btn", class: "env-preset-btn", disabled: !compactCmd }, t("复制 /compact", "Copy /compact")),
+            h("button", { type: "button", id: "ac-banner-relay-btn", class: "env-preset-btn" }, t("新开对话", "Relay"))
+          )
+        )
+        : null,
+      h(
+        "div",
+        { class: "hero-main-grid" },
+        h(
+          "div",
+          { class: "hero-primary-col" },
+          h(
+            "div",
+            { class: "kpi-row" },
+            h(
+              "span",
+              null,
+              h("span", { class: "kpi-val mono", style: `color:${ctxColor};` }, fmtK(active)),
+              " ",
+              h("span", { class: "muted mono", style: "font-size:10.5px;" }, `/ ${fmtK(Math.round(cap))}`)
+            ),
+            h(
+              "span",
+              {
+                class: "mono",
+                style: `font-size:15px;font-weight:700;color:${hitColor};`,
+                title: t(`缓存命中率水位线: ${curHitWatermark}%（5 级色阶平滑过渡）`, `Cache hit watermark: ${curHitWatermark}% (5-tier scale)`)
+              },
+              `${hitVal}% `,
+              h("span", { style: "font-size:9.5px;font-weight:400;color:var(--nc-muted);" }, t("命中", "Hit"))
+            )
+          ),
+          h(
+            "div",
+            { class: "budget-wrap" },
+            h("div", { style: `width:${cacheW}%;background:var(--nc-green)` }),
+            h("div", { style: `width:${uncachedW}%;background:var(--nc-amber)` }),
+            h("div", { class: "budget-tick", style: `left:${ttftPos}%`, title: t("150K 拐点", "150K Cliff") }),
+            envPos
+              ? h("div", { class: "budget-tick", style: `left:${envPos}%;background:var(--nc-red)`, title: t(`提醒线: ${fmtK(envTok)}`, `Notice: ${fmtK(envTok)}`) })
+              : null
+          ),
+          h(
+            "div",
+            { class: "budget-labels mono" },
+            h("span", null, "0"),
+            h("span", null, t("150K 拐点", "150K Cliff")),
+            envTok > 0
+              ? h("span", { style: "color:var(--nc-red)" }, `${t("提醒", "Notice")} ${fmtK(envTok)}`)
+              : h("span", null, t("提醒关", "Notice Off")),
+            h("span", null, fmtK(Math.round(cap)))
+          )
+        ),
+        h(
+          "div",
+          { class: "hero-side-col" },
+          h(
+            "div",
+            { class: "micro-grid hero-micro-grid" },
+            h(
+              "div",
+              { class: "micro-box", title: warmHitTip },
+              h("div", { class: "micro-k" }, t("缓存命中率", "Cache Hit")),
+              h("div", { class: "micro-v", style: `color:${warmHitColor}` }, `${warmHitVal}%`)
+            ),
+            h(
+              "div",
+              { class: "micro-box", title: missTip },
+              h("div", { class: "micro-k" }, t("累计未命中", "Total Miss")),
+              h("div", { class: "micro-v", style: `color:${missColor}` }, fmtK(missTotal))
+            ),
+            h(
+              "div",
+              { class: "micro-box", title: t(`静态前缀 ${staticPrefixPct}%${prefixSplitTip}`, `Static prefix ${staticPrefixPct}%${prefixSplitTip}`) },
+              h("div", { class: "micro-k" }, t("静态前缀", "Prefix")),
+              h(
+                "div",
+                { class: "micro-v" },
+                prefixUnknown ? "—" : fmtK(staticPrefix),
+                " ",
+                h("span", { style: "font-size:9.5px;font-weight:400;color:var(--nc-muted);" }, prefixUnknown ? "" : `(${staticPrefixPct}%)`)
+              )
+            ),
+            h(
+              "div",
+              { class: "micro-box", title: t("步均增量", "Avg growth/turn") },
+              h("div", { class: "micro-k" }, t("步均增长", "Avg/Turn")),
+              h("div", { class: "micro-v" }, `+${fmtK(burnRate)}`)
+            )
+          ),
+          h(
+            "div",
+            { class: "action-strip" },
+            h(
+              "button",
+              { id: "hero-relay-btn", class: relayCls || null, title: t("基于当前进度新开干净对话 (/nooa-context new)", "Start clean relay session (/nooa-context new)") },
+              makeRelayIcon(),
+              h("span", { class: "btn-label" }, t("新开对话", "Relay"))
+            ),
+            h(
+              "button",
+              { id: "hero-compact-btn", class: compactCls || null, title: t("复制 /compact 指令 (/nooa-context compact)", "Copy /compact command (/nooa-context compact)") },
+              makeCopyIcon(),
+              h("span", { class: "btn-label" }, "/compact")
+            ),
+            h(
+              "button",
+              { id: "action-view-pack", class: "btn-ghost", title: t("导出零推理交接摘要 (/nooa-context export)", "Export handoff pack (/nooa-context export)") },
+              makeExportIcon(),
+              h("span", { class: "btn-label" }, t("导出", "Export"))
+            )
+          )
+        )
+      )
+    )
+  );
 
   const jumpBtn = document.getElementById("jump-break-btn");
   if (jumpBtn) {

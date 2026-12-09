@@ -166,41 +166,61 @@ function renderConvDropdown() {
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty">${t("无匹配会话（可尝试勾选“含子代理”）", 'No matching sessions (try enabling "Subagents")')}</div>`;
+    mount(
+      listEl,
+      h("div", { class: "empty" }, t("无匹配会话（可尝试勾选“含子代理”）", 'No matching sessions (try enabling "Subagents")'))
+    );
     return;
   }
 
-  listEl.innerHTML = filtered.map((c) => {
-    const isSelected = c.conversationId === state.conversationId;
-    const isHostCurrent = Boolean(anchorCid && c.conversationId === anchorCid);
-    const when = c.updatedAt ? c.updatedAt.slice(5, 16).replace("T", " ") : "";
-    const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : t("新会话", "New");
-    const kindTag = c.isSubagent ? t("子代理", "Subagent") : c.product;
-    const curBadge = isHostCurrent ? `<span class="conv-cur-badge">${t("当前会话", "Current")}</span>` : "";
-    const reasons = formatAlertReasons(c.alert);
-    const alertBadge = reasons.length > 0
-      ? `<span class="conv-alert-badge" title="${esc(reasons.join(" · "))}">❗</span>`
-      : "";
-    const policyBadge = c.hasSessionOverride ? `<span class="scope-pill">${t("独立策略", "Custom")}</span>` : "";
-    const alertMeta = reasons.length > 0
-      ? `<span class="conv-alert-reason">${esc(reasons.join(" · "))}</span>`
-      : "";
-    const missTok = Number(c.totalMissTokens) || 0;
-    const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
-    const missTag = missTok > 0
-      ? `<span class="mono" style="color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}" title="${t("本会话累计未命中令牌总量", "Total uncached tokens across session")}">${t("未命中", "Miss")} ${esc(fmtK(missTok))}</span>`
-      : "";
-    return `
-      <button type="button" class="conv-opt ${isSelected ? "active" : ""}" data-cid="${esc(c.conversationId)}">
-        <span class="conv-opt-title">${alertBadge}${curBadge}${esc(c.title)}${policyBadge}</span>
-        <span class="conv-opt-meta">
-          <span>${esc(kindTag)} · ${esc(c.conversationId.slice(0, 8))}</span>
-          <span>${missTag}${missTag ? " · " : ""}${esc(kb)}${when ? ` · ${esc(when)}` : ""}</span>
-        </span>
-        ${alertMeta}
-      </button>
-    `;
-  }).join("");
+  mount(
+    listEl,
+    filtered.map((c) => {
+      const isSelected = c.conversationId === state.conversationId;
+      const isHostCurrent = Boolean(anchorCid && c.conversationId === anchorCid);
+      const when = c.updatedAt ? c.updatedAt.slice(5, 16).replace("T", " ") : "";
+      const kb = c.fileBytes ? `${Math.max(1, Math.round(c.fileBytes / 1024))} KB` : t("新会话", "New");
+      const kindTag = c.isSubagent ? t("子代理", "Subagent") : c.product;
+      const curBadge = isHostCurrent ? h("span", { class: "conv-cur-badge" }, t("当前会话", "Current")) : null;
+      const reasons = formatAlertReasons(c.alert);
+      const alertBadge = reasons.length > 0
+        ? h("span", { class: "conv-alert-badge", title: reasons.join(" · ") }, "❗")
+        : null;
+      const policyBadge = c.hasSessionOverride ? h("span", { class: "scope-pill" }, t("独立策略", "Custom")) : null;
+      const alertMeta = reasons.length > 0
+        ? h("span", { class: "conv-alert-reason" }, reasons.join(" · "))
+        : null;
+      const missTok = Number(c.totalMissTokens) || 0;
+      const missColor = missTokensColor(missTok, { neutral: "var(--nc-muted)" });
+      const missTag = missTok > 0
+        ? h(
+          "span",
+          {
+            class: "mono",
+            style: `color:${missColor};font-weight:${missTok >= 200000 ? "600" : "400"}`,
+            title: t("本会话累计未命中令牌总量", "Total uncached tokens across session")
+          },
+          `${t("未命中", "Miss")} ${fmtK(missTok)}`
+        )
+        : null;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: `conv-opt${isSelected ? " active" : ""}`,
+          "data-cid": c.conversationId
+        },
+        h("span", { class: "conv-opt-title" }, alertBadge, curBadge, c.title, policyBadge),
+        h(
+          "span",
+          { class: "conv-opt-meta" },
+          h("span", null, `${kindTag} · ${c.conversationId.slice(0, 8)}`),
+          h("span", null, missTag, missTag ? " · " : null, kb, when ? ` · ${when}` : null)
+        ),
+        alertMeta
+      );
+    })
+  );
 
   listEl.querySelectorAll(".conv-opt[data-cid]").forEach((opt) => {
     opt.addEventListener("click", async () => {

@@ -77,7 +77,7 @@ Environment variables override Sidecar / `settings.json` values (precedence: env
 
 Booleans accept `true/false/1/0/yes/no/on/off`.
 
-`NOOA_CTX_DB_PATH` sets the SQLite database path. If unset, the plugin uses `$PLUGIN_DATA/nooa-context.db` only when the basename of `PLUGIN_DATA` is `nooa-context`. Otherwise it uses the first existing `~/.gemini/<product>/plugin_data/nooa-context/nooa-context.db`, checking `antigravity`, `antigravity-ide`, then `antigravity-cli`. If none exists, it uses `~/.nooa-context/nooa-context.db`.
+`NOOA_CTX_DB_PATH` sets the SQLite database path. If unset, the plugin uses `$PLUGIN_DATA/nooa-context.db` when the basename of `PLUGIN_DATA` matches this plugin's manifest `name` (or `nooa-context` / `agy-powertools-mods-nooa-context`). Otherwise it uses the first existing `~/.gemini/<product>/plugin_data/<plugin-dir>/nooa-context.db`, checking `antigravity`, `antigravity-ide`, then `antigravity-cli`. If none exists, it uses `~/.nooa-context/nooa-context.db`.
 
 ## Acknowledgements
 
@@ -121,9 +121,27 @@ Once installed, Antigravity automatically loads the MCP tools (`nooa-context_noo
 - To debug the UI in a browser, run `node sidecars/telemetry/server.mjs` and open http://127.0.0.1:8766. Set `PORT` to change the port. Only `127.0.0.1` and `localhost` Host headers with that port are accepted.
 - To locate the data directory, follow the `NOOA_CTX_DB_PATH` resolution order in [configuration](#strategy-presets--configuration); state is stored beside the database.
 
+## Runtime Scope, Permissions & Network
+
+- **Registered Components**:
+  - **MCP Server**: `nooa-context_nooa` (`server.mjs`, stdio).
+  - **Hook**: `PreInvocation` (`hooks/pre-invocation.mjs`).
+  - **Sidecar**: Right Auxiliary Pane (`AUX_PANE`) telemetry panel (`sidecars/telemetry/server.mjs`), rendered with safe DOM APIs (no `innerHTML` / `eval`).
+  - **Skill & Rules**: `/nooa-context` (`skills/nooa-context/SKILL.md`) and `rules/AGENTS.md`.
+- **Local Paths Read (Read-Only)**:
+  - Antigravity session transcripts (`~/.gemini/<product>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`).
+  - Local Antigravity rules and skill frontmatter (`~/.gemini/` and active workspace) for static prefix token attribution.
+  - Never modifies `app.asar`, Antigravity installation binaries, `agy-powertools/` files, or OS keyrings / OAuth tokens.
+- **Local Paths Written**:
+  - Strictly isolated to this plugin's own data directory (`$PLUGIN_DATA`, `~/.gemini/<product>/plugin_data/<plugin-id>/`, or `~/.nooa-context/`): `nooa-context.db`, `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
+- **Network Requests**:
+  - **Zero external / internet outbound requests** and no remote code fetching.
+  - Loopback-only calls go exclusively to the local Antigravity language server (`ANTIGRAVITY_LS_ADDRESS`) for conversation listing, relay creation, and optional archive-on-relay.
+  - The standalone Sidecar binds only to `127.0.0.1` and enforces local `Host` / `Origin` checks.
+
 ## Uninstall
 
-1. Remove `~/.gemini/config/plugins/nooa-context` (the clone directory or the symlink).
+1. Remove `~/.gemini/config/plugins/nooa-context` (or `~/.gemini/config/plugins/agy-powertools-mods-nooa-context` if installed under the companion naming convention).
 2. To also remove stored data, optionally delete the directory containing `nooa-context.db` (see [configuration](#strategy-presets--configuration)). It also holds `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
 3. Restart Antigravity.
 

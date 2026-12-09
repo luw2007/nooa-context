@@ -163,22 +163,26 @@ function closeRawModal() {
 
 function openConfirmModal({ title, message, confirmText, cancelText }) {
   return new Promise((resolve) => {
-    const backdrop = document.createElement("div");
-    backdrop.className = "modal-backdrop";
-    backdrop.innerHTML = `
-      <div class="modal-dialog confirm-modal-dialog" role="alertdialog" aria-modal="true">
-        <div class="modal-header">
-          <div class="modal-head-text">
-            <div class="modal-title">${esc(title)}</div>
-          </div>
-        </div>
-        <div class="confirm-modal-body">${esc(message)}</div>
-        <div class="modal-footer" style="justify-content:flex-end;">
-          <button type="button" class="confirm-cancel-btn">${esc(cancelText || t("取消", "Cancel"))}</button>
-          <button type="button" class="btn-relay-rec confirm-ok-btn">${esc(confirmText || t("确认", "Confirm"))}</button>
-        </div>
-      </div>
-    `;
+    const backdrop = h(
+      "div",
+      { class: "modal-backdrop" },
+      h(
+        "div",
+        { class: "modal-dialog confirm-modal-dialog", role: "alertdialog", "aria-modal": "true" },
+        h(
+          "div",
+          { class: "modal-header" },
+          h("div", { class: "modal-head-text" }, h("div", { class: "modal-title" }, title))
+        ),
+        h("div", { class: "confirm-modal-body" }, message),
+        h(
+          "div",
+          { class: "modal-footer", style: "justify-content:flex-end;" },
+          h("button", { type: "button", class: "confirm-cancel-btn" }, cancelText || t("取消", "Cancel")),
+          h("button", { type: "button", class: "btn-relay-rec confirm-ok-btn" }, confirmText || t("确认", "Confirm"))
+        )
+      )
+    );
     const cleanup = (result) => {
       window.removeEventListener("keydown", onKeyDown);
       backdrop.remove();
@@ -198,9 +202,9 @@ function openConfirmModal({ title, message, confirmText, cancelText }) {
   });
 }
 
-function renderStepListHtml(items) {
+function renderStepListNodes(items) {
   if (!items || items.length === 0) {
-    return `<div class="empty">${t("无记录", "No items")}</div>`;
+    return [h("div", { class: "empty" }, t("无记录", "No items"))];
   }
   return items.map((it, idx) => {
     const sizeKb = it.rawBytes ? `${(it.rawBytes / 1024).toFixed(1)} KB` : "";
@@ -208,30 +212,38 @@ function renderStepListHtml(items) {
     const hint = it.stepIndex < 0
       ? t("查看说明", "View note")
       : `${sizeKb ? `${sizeKb} · ` : ""}${t("查看原文", "View raw")}`;
-    return `
-      <div class="step-item" data-item-idx="${idx}" data-step-index="${esc(it.stepIndex)}">
-        <div class="step-head">
-          <span class="step-label">${esc(it.label)}</span>
-          <span class="mono">${esc(fmtK(it.tokens))} (${esc(it.sharePct)}%)</span>
-        </div>
-        <div class="step-sub">
-          <span class="step-snippet">${esc(snippet)}</span>
-          <span class="step-open-hint">${esc(hint)}</span>
-        </div>
-      </div>
-    `;
-  }).join("");
+    return h(
+      "div",
+      { class: "step-item", "data-item-idx": String(idx), "data-step-index": String(it.stepIndex) },
+      h(
+        "div",
+        { class: "step-head" },
+        h("span", { class: "step-label" }, it.label),
+        h("span", { class: "mono" }, `${fmtK(it.tokens)} (${it.sharePct}%)`)
+      ),
+      h(
+        "div",
+        { class: "step-sub" },
+        h("span", { class: "step-snippet" }, snippet),
+        h("span", { class: "step-open-hint" }, hint)
+      )
+    );
+  });
 }
 
-function renderPagerHtml(page, totalPages, totalItems) {
-  if (totalItems === 0) return "";
-  return `
-    <div class="pager">
-      <button id="page-prev-btn" ${page <= 1 ? "disabled" : ""}>${t("上一页", "Prev")}</button>
-      <span id="page-indicator" class="mono">${t(`第 ${esc(page)} / ${esc(totalPages)} 页 · 共 ${esc(totalItems)} 项`, `Page ${esc(page)} / ${esc(totalPages)} · ${esc(totalItems)} items`)}</span>
-      <button id="page-next-btn" ${page >= totalPages ? "disabled" : ""}>${t("下一页", "Next")}</button>
-    </div>
-  `;
+function renderPagerNode(page, totalPages, totalItems) {
+  if (totalItems === 0) return null;
+  return h(
+    "div",
+    { class: "pager" },
+    h("button", { id: "page-prev-btn", disabled: page <= 1 }, t("上一页", "Prev")),
+    h(
+      "span",
+      { id: "page-indicator", class: "mono" },
+      t(`第 ${page} / ${totalPages} 页 · 共 ${totalItems} 项`, `Page ${page} / ${totalPages} · ${totalItems} items`)
+    ),
+    h("button", { id: "page-next-btn", disabled: page >= totalPages }, t("下一页", "Next"))
+  );
 }
 
 function attachStepListHandlers(container, items) {
@@ -245,13 +257,20 @@ function attachStepListHandlers(container, items) {
   });
 }
 
-function renderSearchBarHtml(value, placeholder) {
-  return `
-    <div class="search-row">
-      <input id="step-search-input" class="search-input" type="search" value="${esc(value || "")}" placeholder="${esc(placeholder)}" autocomplete="off" />
-      ${value ? `<button id="step-search-clear">${t("清空", "Clear")}</button>` : ""}
-    </div>
-  `;
+function renderSearchBarNode(value, placeholder) {
+  return h(
+    "div",
+    { class: "search-row" },
+    h("input", {
+      id: "step-search-input",
+      class: "search-input",
+      type: "search",
+      value: value || "",
+      placeholder,
+      autocomplete: "off"
+    }),
+    value ? h("button", { id: "step-search-clear" }, t("清空", "Clear")) : null
+  );
 }
 
 function bindSearchBar(onSearch, restoreFocus = false) {
@@ -304,13 +323,24 @@ async function fetchDrillPage(restoreFocus = false) {
     state.drillFilter = null;
     state.drillPageData = null;
     if (body) {
-      body.innerHTML = `
-        <div class="empty" style="text-align:left;padding:8px;">
-          <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t(`下钻「${esc(title)}」失败`, `Failed to inspect "${esc(title)}"`)} (${esc(err?.message || "unknown")})</div>
-          <div>${t("后台侧边栏进程可能仍在运行旧版本路由，请在插件管理面板重新开关一次插件后重试。", "The background sidecar may be running an older route. Toggle NOOA Context in Plugins Manager and retry.")}</div>
-          <div style="margin-top:8px;"><button id="drill-err-back-btn">${t("返回构成", "Back to Mix")}</button></div>
-        </div>
-      `;
+      mount(
+        body,
+        h(
+          "div",
+          { class: "empty", style: "text-align:left;padding:8px;" },
+          h(
+            "div",
+            { style: "color:var(--nc-amber);font-weight:600;margin-bottom:4px;" },
+            `${t(`下钻「${title}」失败`, `Failed to inspect "${title}"`)} (${err?.message || "unknown"})`
+          ),
+          h(
+            "div",
+            null,
+            t("后台侧边栏进程可能仍在运行旧版本路由，请在插件管理面板重新开关一次插件后重试。", "The background sidecar may be running an older route. Toggle NOOA Context in Plugins Manager and retry.")
+          ),
+          h("div", { style: "margin-top:8px;" }, h("button", { id: "drill-err-back-btn" }, t("返回构成", "Back to Mix")))
+        )
+      );
       const backBtn = document.getElementById("drill-err-back-btn");
       if (backBtn) backBtn.addEventListener("click", () => renderRequestPanel());
     }
@@ -337,7 +367,7 @@ async function fetchTopPage(restoreFocus = false) {
     renderRequestPanel(restoreFocus);
   } catch (err) {
     if (body) {
-      body.innerHTML = `<div class="empty">${t("加载步骤列表失败", "Failed to load step list")} (${esc(err?.message || "unknown")})</div>`;
+      mount(body, h("div", { class: "empty" }, `${t("加载步骤列表失败", "Failed to load step list")} (${err?.message || "unknown"})`));
     }
   }
 }

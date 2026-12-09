@@ -28,7 +28,10 @@ async function loadGlobal() {
   const globalView = document.getElementById("global-view");
   const roiCard = document.getElementById("global-roi-card");
   if (!state.globalData) {
-    roiCard.innerHTML = `<div class="empty">${t("正在汇总本地会话与归档数据库...", "Aggregating local sessions and archive store...")}</div>`;
+    mount(
+      roiCard,
+      h("div", { class: "empty" }, t("正在汇总本地会话与归档数据库...", "Aggregating local sessions and archive store..."))
+    );
   } else if (globalView) {
     globalView.classList.add("is-loading");
   }
@@ -44,15 +47,26 @@ async function loadGlobal() {
     renderGlobalView();
   } catch (err) {
     if (reqSeq !== globalLoadSeq) return;
-    roiCard.innerHTML = `
-      <div class="empty" style="text-align:left;padding:6px 4px;line-height:1.5;">
-        <div style="color:var(--nc-amber);font-weight:600;margin-bottom:4px;">${t("全局视图数据加载失败", "Failed to load Global view")} (${esc(err?.message || "unknown")})</div>
-        <div>${t("若刚更新插件代码，后台侧边栏进程可能仍在运行旧版本路由：请在插件管理面板重新开关一次插件或重启窗口。", "If the plugin was just updated, toggle NOOA Context in Plugins Manager or reload the window to restart the sidecar.")}</div>
-        <div style="margin-top:8px;"><button id="global-retry-btn">${t("重试加载", "Retry")}</button></div>
-      </div>
-    `;
-    document.getElementById("global-chart-wrap").innerHTML = `<div class="empty">${t("等待全局数据响应", "Waiting for /api/global")}</div>`;
-    document.getElementById("global-detail-body").innerHTML = `<div class="empty">${t("暂无明细", "No details")}</div>`;
+    mount(
+      roiCard,
+      h(
+        "div",
+        { class: "empty", style: "text-align:left;padding:6px 4px;line-height:1.5;" },
+        h(
+          "div",
+          { style: "color:var(--nc-amber);font-weight:600;margin-bottom:4px;" },
+          `${t("全局视图数据加载失败", "Failed to load Global view")} (${err?.message || "unknown"})`
+        ),
+        h(
+          "div",
+          null,
+          t("若刚更新插件代码，后台侧边栏进程可能仍在运行旧版本路由：请在插件管理面板重新开关一次插件或重启窗口。", "If the plugin was just updated, toggle NOOA Context in Plugins Manager or reload the window to restart the sidecar.")
+        ),
+        h("div", { style: "margin-top:8px;" }, h("button", { id: "global-retry-btn" }, t("重试加载", "Retry")))
+      )
+    );
+    mount(document.getElementById("global-chart-wrap"), h("div", { class: "empty" }, t("等待全局数据响应", "Waiting for /api/global")));
+    mount(document.getElementById("global-detail-body"), h("div", { class: "empty" }, t("暂无明细", "No details")));
     const retryBtn = document.getElementById("global-retry-btn");
     if (retryBtn) retryBtn.addEventListener("click", () => loadGlobal());
   } finally {
@@ -394,8 +408,13 @@ setTimeout(pollSessionTick, SESSION_POLL_INTERVAL_MS);
     }
     startUiEventLoop();
   } catch (err) {
-    document.getElementById("hero-card").innerHTML = `
-      <div class="empty">${t("会话遥测加载失败", "Failed to load session telemetry")} (${esc(err?.message || "unknown")})${t("，请点击右上角刷新重试。", ". Click refresh to retry.")}</div>
-    `;
+    mount(
+      document.getElementById("hero-card"),
+      h(
+        "div",
+        { class: "empty" },
+        `${t("会话遥测加载失败", "Failed to load session telemetry")} (${err?.message || "unknown"})${t("，请点击右上角刷新重试。", ". Click refresh to retry.")}`
+      )
+    );
   }
 })();
