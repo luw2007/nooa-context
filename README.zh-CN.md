@@ -6,6 +6,13 @@
 
 面向 **Google Antigravity IDE / Antigravity 2.0** 的零外部依赖、缓存安全型模型自主上下文治理与量化遥测插件，致敬英伟达 **NOOA**（`NVIDIA-NeMo/labs-OO-Agents`）及论文 *"Letting Models Manage Their Own Context: Where We Stand"*（`arXiv:2611.34147`）。
 
+<table>
+  <tr>
+    <td align="center"><img src="./assets/sidecar-session.png" alt="NOOA Context 会话遥测侧边栏" width="320" /><br /><sub>当前会话水位、缓存命中趋势与 100 格请求构成</sub></td>
+    <td align="center"><img src="./assets/sidecar-global.png" alt="NOOA Context 全局缓存收益视图" width="320" /><br /><sub>全局缓存命中 ROI 与跨会话巡检</sub></td>
+  </tr>
+</table>
+
 ## 核心设计理念
 
 - **模型自主治理优于外框强行截断**：不再依赖僵化的固定轮次摘要或盲目截断工具输出，而是通过轻量上下文工具集（`nooa_status`、`nooa_archive`、`nooa_retrieve`、`nooa_checkpoint`）配合客观、非阻塞的物理信号与完整的**语义否决权**，把何时归档、何时接力的决策权交还给模型。
@@ -88,27 +95,29 @@ flowchart LR
 
 环境要求：**Node.js `>= 22.13.0`**（使用内置免实验参数的 `node:sqlite`）。
 
-### 方式一：直接克隆至插件目录（macOS / Linux / Windows 通用）
+### 方式一：直接克隆至插件目录（macOS / Linux / Windows 通用，推荐，兼容 Agy Powertools 伴生识别）
 
 ```bash
-git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/nooa-context
+git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### 方式二：本地工作副本软链接（macOS / Linux 开发调试）
+### 方式二：本地工作副本软链接（仅限 macOS / Linux 本地开发调试）
+
+> 说明：Agy Powertools 伴生扫描器出于安全设计会跳过符号链接；若需在 Powertools 伴生目录中识别，请使用方式一（普通目录）。
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git
-ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/nooa-context
+ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
 ### 运行自检测试
 
 ```bash
-cd ~/.gemini/config/plugins/nooa-context
+cd ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 npm test
 ```
 
-安装完成后，Antigravity 会自动加载 MCP 工具集（`nooa-context_nooa`）、`PreInvocation` 钩子、技能（`/nooa-context`）以及右侧辅助栏的 `NOOA Context` 遥测面板。
+安装完成后，Antigravity 会自动加载 MCP 工具集（`agy-powertools-mods-nooa-context_nooa`）、`PreInvocation` 钩子、技能（`/nooa-context`）以及右侧辅助栏的 `NOOA Context` 遥测面板。
 
 ## 排障
 
@@ -124,7 +133,7 @@ npm test
 ## 运行时范围、权限与网络披露
 
 - **注册的扩展组件**：
-  - **MCP 服务**：`nooa-context_nooa`（`server.mjs`，本地 stdio）。
+  - **MCP 服务**：`agy-powertools-mods-nooa-context_nooa`（`server.mjs`，本地 stdio）。
   - **钩子（Hook）**：`PreInvocation`（`hooks/pre-invocation.mjs`）。
   - **侧边栏（Sidecar）**：右侧辅助栏（`AUX_PANE`）遥测面板（`sidecars/telemetry/server.mjs`），前端采用安全 DOM API 渲染（无 `innerHTML` / `eval`）。
   - **技能与规则**：`/nooa-context`（`skills/nooa-context/SKILL.md`）与 `rules/AGENTS.md`。
@@ -141,7 +150,7 @@ npm test
 
 ## 卸载
 
-1. 移除 `~/.gemini/config/plugins/nooa-context`（若按伴生插件命名安装，则移除 `~/.gemini/config/plugins/agy-powertools-mods-nooa-context`）。
+1. 移除 `~/.gemini/config/plugins/agy-powertools-mods-nooa-context`（若此前按旧目录安装，一并移除 `~/.gemini/config/plugins/nooa-context`）。
 2. 如需同时清除数据，可按[配置项](#策略预设与配置项)中的路径解析顺序找到并删除 `nooa-context.db` 所在目录。该目录还包含 `settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 和 `relay-bridge/`。
 3. 重启 Antigravity。
 

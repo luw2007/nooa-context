@@ -68,7 +68,7 @@ describe("zero-inference recovery pack", () => {
       }
     });
 
-    assert.match(md, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
+    assert.match(md, /\[NOOA Context\]\(sidecar:\/\/agy-powertools-mods-nooa-context\/telemetry\/\)/);
     assert.match(md, /## Latest Saved Checkpoint \(#7\)/);
     assert.match(md, /- Invariant: All 16 tests pass/);
     assert.match(md, /- Ruled Out: Polling in loop causes wasted turns/);

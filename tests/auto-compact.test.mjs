@@ -270,7 +270,7 @@ describe("warm-window compact hint engine", () => {
     assert.match(zhCmd, /"checkpoint":9/);
     assert.match(zhCmd, /"archive_tags":\["m1"\]/);
     assert.match(zhCmd, /"transcript":"\/tmp\/transcript_full\.jsonl"/);
-    assert.match(zhCmd, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
+    assert.match(zhCmd, /\[NOOA Context\]\(sidecar:\/\/agy-powertools-mods-nooa-context\/telemetry\/\)/);
     assert.match(zhCmd, /勿调用任何工具。$/);
 
     const enTranscriptOnly = buildCompactCommand({
@@ -282,7 +282,7 @@ describe("warm-window compact hint engine", () => {
     assert.ok(enTranscriptOnly.startsWith("[/compact](slashCommand;compact) "));
     assert.match(enTranscriptOnly, /"transcript":"\/tmp\/only-transcript\.jsonl"/);
     assert.doesNotMatch(enTranscriptOnly, /"checkpoint"/);
-    assert.match(enTranscriptOnly, /\[NOOA Context\]\(sidecar:\/\/nooa-context\/telemetry\/\)/);
+    assert.match(enTranscriptOnly, /\[NOOA Context\]\(sidecar:\/\/agy-powertools-mods-nooa-context\/telemetry\/\)/);
     assert.match(enTranscriptOnly, /do not call any tools\.$/);
 
     fs.rmSync(dir, { recursive: true, force: true });

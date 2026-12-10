@@ -27,7 +27,7 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 4. **`/nooa-context`** *(no subcommand)*:
    - Call `nooa_status` to show current context tokens, cache hit rate, and regime, and briefly list the 3 subcommands: `/nooa-context new`, `/nooa-context compact`, `/nooa-context export`.
 
-## Tools (`nooa-context_nooa`)
+## Tools (`agy-powertools-mods-nooa-context_nooa`)
 
 1. **`nooa_status`**: Returns live `activeContextTokens`, `variableTokens` / `ΔN_var`, live physical `regime`, `idleSecondsNow`, break-even turns `K*`, `latestCacheHitRate`, `sessionWarmHitRate`, detected `cacheBreaks`, compliance rate (`acked/sent`), archived tags, and latest checkpoint.
 2. **`nooa_archive`**: Stores a dense milestone summary plus `raw_pointers` (`file:L1-L50`, child conversation IDs) under a semantic `tag` in SQLite FTS5, and acknowledges pending signals while refreshing the `ΔN_var` anchor.
@@ -59,4 +59,4 @@ When invoked via `/nooa-context <command>` or the short alias `/nc <command>` (c
 
 ## Sidecar Telemetry UI
 
-Surface `[NOOA Context](sidecar://nooa-context/telemetry/)` when the user wants to inspect the interactive context-evolution & cache-hit timeline or drill down into a specific model request's internal breakdown.
+Surface `[NOOA Context](sidecar://agy-powertools-mods-nooa-context/telemetry/)` when the user wants to inspect the interactive context-evolution & cache-hit timeline or drill down into a specific model request's internal breakdown.

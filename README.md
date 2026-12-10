@@ -6,6 +6,13 @@ English | [简体中文](./README.zh-CN.md)
 
 A zero-dependency, cache-safe model-driven context management and quantifiable telemetry plugin for **Google Antigravity IDE / Antigravity 2.0**, inspired by NVIDIA's **NOOA** (`NVIDIA-NeMo/labs-OO-Agents`) and *"Letting Models Manage Their Own Context: Where We Stand"* (`arXiv:2611.34147`).
 
+<table>
+  <tr>
+    <td align="center"><img src="./assets/sidecar-session.png" alt="NOOA Context Session Telemetry Sidecar" width="320" /><br /><sub>Session Budget, Cache Trend &amp; 100-Cell Request Anatomy</sub></td>
+    <td align="center"><img src="./assets/sidecar-global.png" alt="NOOA Context Global Cache ROI View" width="320" /><br /><sub>Global Cache Hit ROI &amp; Cross-Session Overview</sub></td>
+  </tr>
+</table>
+
 ## Core Philosophy & Lineage
 
 - **Model-Driven over Harness-Driven (NVIDIA NOOA Paradigm)**: Instead of rigid harness rules that blindly truncate tool outputs or force compaction on fixed schedules, `nooa-context` hands context governance back to the model via a lightweight Context API (`nooa_status`, `nooa_archive`, `nooa_retrieve`, `nooa_checkpoint`) paired with objective, non-blocking physical signals and full **semantic veto** authority.
@@ -88,27 +95,29 @@ Booleans accept `true/false/1/0/yes/no/on/off`.
 
 Requires **Node.js `>= 22.13.0`** (uses built-in unflagged `node:sqlite`).
 
-### Option A: Clone directly into Antigravity Plugins (macOS / Linux / Windows)
+### Option A: Clone directly into Antigravity Plugins (macOS / Linux / Windows — recommended, Agy Powertools Companion compatible)
 
 ```bash
-git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/nooa-context
+git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### Option B: Symlink from a local working copy (macOS / Linux)
+### Option B: Symlink from a local working copy (macOS / Linux local development only)
+
+> Note: Agy Powertools' companion scanner skips symlinks by design; use Option A (a regular directory) for Powertools companion discovery.
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git
-ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/nooa-context
+ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
 ### Verify
 
 ```bash
-cd ~/.gemini/config/plugins/nooa-context
+cd ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 npm test
 ```
 
-Once installed, Antigravity automatically loads the MCP tools (`nooa-context_nooa`), `PreInvocation` hook, skill (`/nooa-context`), and right-pane telemetry Sidecar (`NOOA Context` in the Auxiliary Pane).
+Once installed, Antigravity automatically loads the MCP tools (`agy-powertools-mods-nooa-context_nooa`), `PreInvocation` hook, skill (`/nooa-context`), and right-pane telemetry Sidecar (`NOOA Context` in the Auxiliary Pane).
 
 ## Troubleshooting
 
@@ -124,7 +133,7 @@ Once installed, Antigravity automatically loads the MCP tools (`nooa-context_noo
 ## Runtime Scope, Permissions & Network
 
 - **Registered Components**:
-  - **MCP Server**: `nooa-context_nooa` (`server.mjs`, stdio).
+  - **MCP Server**: `agy-powertools-mods-nooa-context_nooa` (`server.mjs`, stdio).
   - **Hook**: `PreInvocation` (`hooks/pre-invocation.mjs`).
   - **Sidecar**: Right Auxiliary Pane (`AUX_PANE`) telemetry panel (`sidecars/telemetry/server.mjs`), rendered with safe DOM APIs (no `innerHTML` / `eval`).
   - **Skill & Rules**: `/nooa-context` (`skills/nooa-context/SKILL.md`) and `rules/AGENTS.md`.
@@ -141,7 +150,7 @@ Once installed, Antigravity automatically loads the MCP tools (`nooa-context_noo
 
 ## Uninstall
 
-1. Remove `~/.gemini/config/plugins/nooa-context` (or `~/.gemini/config/plugins/agy-powertools-mods-nooa-context` if installed under the companion naming convention).
+1. Remove `~/.gemini/config/plugins/agy-powertools-mods-nooa-context` (or legacy `~/.gemini/config/plugins/nooa-context`).
 2. To also remove stored data, optionally delete the directory containing `nooa-context.db` (see [configuration](#strategy-presets--configuration)). It also holds `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
 3. Restart Antigravity.
 
