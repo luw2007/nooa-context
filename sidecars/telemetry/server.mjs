@@ -33,6 +33,7 @@ const UI_ASSETS = Object.freeze({
   "/ui/conv-picker.js": { file: "ui/conv-picker.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/settings-modal.js": { file: "ui/settings-modal.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/hero.js": { file: "ui/hero.js", contentType: "application/javascript; charset=utf-8" },
+  "/ui/chart-timeline.js": { file: "ui/chart-timeline.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/chart.js": { file: "ui/chart.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/modal-and-list.js": { file: "ui/modal-and-list.js", contentType: "application/javascript; charset=utf-8" },
   "/ui/request-panel.js": { file: "ui/request-panel.js", contentType: "application/javascript; charset=utf-8" },

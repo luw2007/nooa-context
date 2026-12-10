@@ -5,6 +5,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { after, describe, it } from "node:test";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
@@ -129,6 +130,7 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
         "/ui/conv-picker.js",
         "/ui/settings-modal.js",
         "/ui/hero.js",
+        "/ui/chart-timeline.js",
         "/ui/chart.js",
         "/ui/modal-and-list.js",
         "/ui/request-panel.js",
@@ -621,5 +623,89 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
       mockLs.close();
       fs.rmSync(isoHome, { recursive: true, force: true });
     }
+  });
+
+  it("maps timeline X coordinates linearly by timestamp, generates evenly spaced time ticks, and detects idle gaps", () => {
+    const chartSrc = fs.readFileSync(path.join(PLUGIN_DIR, "sidecars/telemetry/ui/chart-timeline.js"), "utf8");
+    const sandbox = {
+      fmtTimeHHMM: (iso) => {
+        if (!iso) return "";
+        const d = new Date(iso);
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      },
+      fmtTimeHHMMSS: (iso) => {
+        if (!iso) return "";
+        const d = new Date(iso);
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+      }
+    };
+    vm.runInNewContext(chartSrc, sandbox);
+
+    // 1. Linear scale reflects a 1-hour idle gap proportionally
+    const t0 = Date.parse("2026-12-10T02:00:00Z");
+    const gapTurns = [
+      { turnIndex: 1, createdAt: new Date(t0).toISOString() },
+      { turnIndex: 2, createdAt: new Date(t0 + 2 * 60000).toISOString() },
+      { turnIndex: 3, createdAt: new Date(t0 + 62 * 60000).toISOString() },
+      { turnIndex: 4, createdAt: new Date(t0 + 64 * 60000).toISOString() }
+    ];
+    const scale = sandbox.buildTimelineScale(gapTurns, 36, 320);
+    assert.equal(scale.isTimeLinear, true);
+    assert.equal(scale.xFor(0), 36);
+    assert.equal(scale.xFor(3), 356);
+    const shortDx = scale.xFor(1) - scale.xFor(0);
+    const gapDx = scale.xFor(2) - scale.xFor(1);
+    assert.ok(Math.abs(shortDx - 10) < 0.01, `expected 2m/64m*320=10px, got ${shortDx}`);
+    assert.ok(Math.abs(gapDx - 300) < 0.01, `expected 60m/64m*320=300px, got ${gapDx}`);
+    assert.ok(Math.abs(gapDx / shortDx - 30) < 0.01);
+
+    // 2. Linear time ticks are evenly spaced and never cluster onto turn bursts
+    const ticks = sandbox.buildTimelineTicks(gapTurns, scale, 36, 320);
+    assert.ok(ticks.length >= 3 && ticks.length <= 6);
+    for (let i = 1; i < ticks.length; i++) {
+      assert.ok(ticks[i].x - ticks[i - 1].x >= 50, `tick spacing too narrow: ${ticks[i].x - ticks[i - 1].x}`);
+    }
+
+    // 3. Idle gap detector isolates the 1h gap and skips short 2m steps
+    const gapInfo = sandbox.buildIdleGapInfo(gapTurns, scale, 300);
+    assert.equal(gapInfo.gaps.length, 1);
+    assert.equal(gapInfo.gaps[0].prevIdx, 1);
+    assert.equal(gapInfo.gaps[0].nextIdx, 2);
+    assert.equal(sandbox.fmtGapDuration(gapInfo.gaps[0].dtMs), "1h");
+    assert.equal(gapInfo.isIdleGap(0, 1), false);
+    assert.equal(gapInfo.isIdleGap(1, 2), true);
+
+    // 4. Short spans (<3m) format ticks with seconds; missing or equal timestamps fall back cleanly
+    const shortTurns = [
+      { turnIndex: 1, createdAt: new Date(t0).toISOString() },
+      { turnIndex: 2, createdAt: new Date(t0 + 45000).toISOString() }
+    ];
+    const shortScale = sandbox.buildTimelineScale(shortTurns, 36, 320);
+    const shortTicks = sandbox.buildTimelineTicks(shortTurns, shortScale, 36, 320);
+    assert.ok(shortTicks.every((tk) => /^\d{2}:\d{2}:\d{2}$/.test(tk.label)));
+
+    const sameTsScale = sandbox.buildTimelineScale(
+      [
+        { turnIndex: 1, createdAt: new Date(t0).toISOString() },
+        { turnIndex: 2, createdAt: new Date(t0).toISOString() }
+      ],
+      36,
+      320
+    );
+    assert.equal(sameTsScale.isTimeLinear, false);
+    assert.equal(sameTsScale.xFor(0), 36);
+    assert.equal(sameTsScale.xFor(1), 356);
+
+    const missingTsScale = sandbox.buildTimelineScale(
+      [
+        { turnIndex: 1, createdAt: new Date(t0).toISOString() },
+        { turnIndex: 2, createdAt: null },
+        { turnIndex: 3, createdAt: new Date(t0 + 60 * 60000).toISOString() }
+      ],
+      36,
+      320
+    );
+    assert.equal(missingTsScale.isTimeLinear, true);
+    assert.equal(missingTsScale.xFor(1), 196);
   });
 });
