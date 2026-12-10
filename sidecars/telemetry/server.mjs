@@ -458,13 +458,13 @@ function handleSession(query = {}, hostConversationId = null) {
         en: buildCompactCommand({
           archives,
           checkpointId: authoredCheckpoint?.id,
-          transcriptPath: fullTranscriptPath,
+          transcriptPath: fullTranscriptPath || transcriptPath,
           lang: "en"
         }),
         zh: buildCompactCommand({
           archives,
           checkpointId: authoredCheckpoint?.id,
-          transcriptPath: fullTranscriptPath,
+          transcriptPath: fullTranscriptPath || transcriptPath,
           lang: "zh"
         })
       }

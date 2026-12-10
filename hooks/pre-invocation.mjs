@@ -237,9 +237,12 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       const compactCmd = buildCompactCommand({
         archives: store.listArchives({ conversationId, limit: 4 }),
         checkpointId: authoredCheckpoint?.id,
-        transcriptPath: fullTranscriptPath,
+        transcriptPath: payload.transcriptPath || fullTranscriptPath,
+        artifactDirectoryPath: payload.artifactDirectoryPath,
         lang: isZh ? "zh" : "en",
-        format: "pill"
+        surface: options.surface,
+        format: options.format,
+        focus: parsed.args
       });
       const copied = copyFn(compactCmd);
       const text = isZh

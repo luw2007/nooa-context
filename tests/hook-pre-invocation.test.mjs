@@ -701,7 +701,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       assert.equal(receivedReqs[0]?.title, "Bridge Title");
       assert.match(receivedReqs[0]?.packMarkdown || "", /NOOA Context Zero-Inference Recovery Pack/);
 
-      // /nc compact always stays 0-token clipboard copy with pill prefix (never dispatches non-compacting --as-user text)
+      // /nc compact stays 0-token ultra-short clipboard copy (pill on App/IDE, plain /compact on CLI)
       const copiedCompact = [];
       const localCompact = await handleSlashCommand(
         { conversationId: cid, transcriptPath: tmpTranscript, lastUserInput: "/nc compact" },
@@ -718,10 +718,12 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
       assert.equal(receivedReqs.length, 1);
       assert.equal(copiedCompact.length, 1);
       assert.match(copiedCompact[0], /^\[\/compact\]\(slashCommand;compact\) /);
-      assert.match(copiedCompact[0], /"transcript":/);
+      assert.equal(/[\r\n]/.test(copiedCompact[0]), false);
+      assert.ok(copiedCompact[0].length <= 140);
 
-      // /nc compact references authored checkpoint ID (skipping synthetic relay stubs) and prefers transcript_full.jsonl
-      const fullRefDir = fs.mkdtempSync(path.join(tmpDir, "full-ref-"));
+      // /nc compact references authored checkpoint ID (skipping synthetic relay stubs) and uses plain /compact on CLI
+      const fullRefDir = path.join(tmpDir, "antigravity-cli", "brain", cid, ".system_generated", "logs");
+      fs.mkdirSync(fullRefDir, { recursive: true });
       const baseTr = path.join(fullRefDir, "transcript.jsonl");
       const fullTr = path.join(fullRefDir, "transcript_full.jsonl");
       fs.copyFileSync(tmpTranscript, baseTr);
@@ -742,7 +744,7 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
 
       let copiedFull = "";
       const fullCompact = await handleSlashCommand(
-        { conversationId: cid, transcriptPath: baseTr, lastUserInput: "/nc compact" },
+        { conversationId: cid, transcriptPath: baseTr, lastUserInput: "/nc compact keep auth notes" },
         {
           dbPath: bridgeDb,
           lang: "en",
@@ -753,8 +755,11 @@ describe("hooks/pre-invocation.mjs (NOOA v2 multi-modal signals & cooldown)", ()
         }
       );
       assert.equal(fullCompact?.terminationBehavior, "terminate");
-      assert.match(copiedFull, new RegExp(`"checkpoint":${authoredCp.id}\\b`));
-      assert.match(copiedFull, /transcript_full\.jsonl/);
+      assert.match(copiedFull, /^\/compact /);
+      assert.doesNotMatch(copiedFull, /slashCommand;compact/);
+      assert.match(copiedFull, new RegExp(`cp#${authoredCp.id}\\b`));
+      assert.match(copiedFull, /keep auth notes/);
+      assert.ok(copiedFull.length <= 140);
 
       const leftover = fs.readdirSync(getRelayBridgeDir(bridgeDb)).filter((f) => f.endsWith(".json"));
       assert.deepEqual(leftover, []);

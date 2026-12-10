@@ -70,6 +70,17 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
     );
     fs.mkdirSync(seededLogDir, { recursive: true });
     fs.copyFileSync(tmpTranscript, path.join(seededLogDir, "transcript.jsonl"));
+    const seededCliLogDir = path.join(
+      tmpDir,
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+      "e2e-cli-sidecar-conv",
+      ".system_generated",
+      "logs"
+    );
+    fs.mkdirSync(seededCliLogDir, { recursive: true });
+    fs.copyFileSync(tmpTranscript, path.join(seededCliLogDir, "transcript.jsonl"));
 
     const sidecarEnv = { ...process.env };
     delete sidecarEnv.ANTIGRAVITY_SIDECAR_WEB_PORT;
@@ -201,6 +212,19 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
       const sess = await (await fetch(`http://127.0.0.1:${port}/api/session?${cq}`)).json();
       assert.equal(sess.found, true);
       assert.ok(sess.summary.regime && sess.summary.breakEven);
+
+      const appSess = await (
+        await fetch(`http://127.0.0.1:${port}/api/session?conversationId=e2e-sidecar-conv`)
+      ).json();
+      assert.match(appSess.nooa.compactCommand.zh, /^\[\/compact\]\(slashCommand;compact\) /);
+      assert.ok(appSess.nooa.compactCommand.en.length <= 140);
+
+      const cliSess = await (
+        await fetch(`http://127.0.0.1:${port}/api/session?conversationId=e2e-cli-sidecar-conv`)
+      ).json();
+      assert.match(cliSess.nooa.compactCommand.en, /^\/compact /);
+      assert.doesNotMatch(cliSess.nooa.compactCommand.en, /slashCommand;compact/);
+      assert.ok(cliSess.nooa.compactCommand.zh.length <= 140);
 
       const cfgGet = await (await fetch(`http://127.0.0.1:${port}/api/config`)).json();
       assert.equal(cfgGet.minActiveTokens, 250000);

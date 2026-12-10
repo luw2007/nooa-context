@@ -13,7 +13,7 @@ import {
 } from "../lib/auto-compact.mjs";
 import { evaluateAutoCompactFeedback } from "../lib/auto-compact-feedback.mjs";
 import { loadNooaConfig, saveNooaConfig } from "../lib/config.mjs";
-import { buildCompactCommand } from "../lib/context-prompts.mjs";
+import { buildCompactCommand, detectCompactSurface } from "../lib/context-prompts.mjs";
 
 function makeTempDir(prefix = "nooa-ac-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -249,7 +249,7 @@ describe("warm-window compact hint engine", () => {
     assert.equal(compactedEval.eligible, false);
     assert.equal(compactedEval.reason, "already_compacted");
 
-    // 8. Compact command recognition & message builder (always pill format for clipboard paste)
+    // 8. Compact command recognition, surface detection & ultra-short single-line builder
     assert.equal(isCompactCommandText("<USER_REQUEST>[/compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>[compact](slashCommand;compact) foo</USER_REQUEST>"), true);
     assert.equal(isCompactCommandText("<USER_REQUEST>[@compact](slashCommand;compact)</USER_REQUEST>"), true);
@@ -260,30 +260,55 @@ describe("warm-window compact hint engine", () => {
     assert.equal(isCompactCommandText("<USER_REQUEST>/compactness</USER_REQUEST>"), false);
     assert.equal(isCompactCommandText("<USER_REQUEST>normal message</USER_REQUEST>"), false);
 
+    assert.equal(detectCompactSurface({ transcriptPath: "/Users/me/.gemini/antigravity-cli/brain/c1/transcript.jsonl" }), "cli");
+    assert.equal(detectCompactSurface({ transcriptPath: "C:\\Users\\me\\.gemini\\antigravity-ide\\brain\\c1\\transcript.jsonl" }), "ide");
+    assert.equal(detectCompactSurface({ artifactDirectoryPath: "/Users/me/.gemini/antigravity/brain/c1" }), "app");
+    assert.equal(detectCompactSurface({ product: "antigravity-cli" }), "cli");
+    assert.equal(detectCompactSurface({ surface: "ide", transcriptPath: "/tmp/antigravity-cli/t.jsonl" }), "ide");
+    assert.equal(detectCompactSurface({}), "app");
+
     const zhCmd = buildCompactCommand({
       archives: [null, { tag: "" }, { tag: "m1" }],
       checkpointId: 9,
-      transcriptPath: "/tmp/transcript_full.jsonl",
+      transcriptPath: "/Users/me/.gemini/antigravity/brain/c1/.system_generated/logs/transcript_full.jsonl",
       lang: "zh"
     });
-    assert.ok(zhCmd.startsWith("[/compact](slashCommand;compact)"));
-    assert.match(zhCmd, /"checkpoint":9/);
-    assert.match(zhCmd, /"archive_tags":\["m1"\]/);
-    assert.match(zhCmd, /"transcript":"\/tmp\/transcript_full\.jsonl"/);
-    assert.match(zhCmd, /\[NOOA Context\]\(sidecar:\/\/agy-powertools-mods-nooa-context\/telemetry\/\)/);
-    assert.match(zhCmd, /勿调用任何工具。$/);
+    assert.ok(zhCmd.startsWith("[/compact](slashCommand;compact) "));
+    assert.match(zhCmd, /cp#9,tags:m1/);
+    assert.equal(/[\r\n]/.test(zhCmd), false);
+    assert.ok(zhCmd.length <= 140, `zh App compact command should stay short (got ${zhCmd.length})`);
+    assert.doesNotMatch(zhCmd, /transcript_full\.jsonl/);
 
-    const enTranscriptOnly = buildCompactCommand({
+    const cliEnCmd = buildCompactCommand({
+      archives: [{ tag: "phase-1" }, { tag: "phase-2" }, { tag: "phase-3" }],
+      checkpointId: 12,
+      transcriptPath: "/Users/me/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl",
+      lang: "en",
+      focus: "keep auth findings\nand skip old logs " + "x".repeat(200)
+    });
+    assert.ok(cliEnCmd.startsWith("/compact "));
+    assert.doesNotMatch(cliEnCmd, /slashCommand;compact/);
+    assert.match(cliEnCmd, /cp#12,tags:phase-1,phase-2/);
+    assert.doesNotMatch(cliEnCmd, /phase-3/);
+    assert.equal(/[\r\n]/.test(cliEnCmd), false);
+    assert.ok(cliEnCmd.length <= 140, `CLI compact command with long focus should cap at <=140 (got ${cliEnCmd.length})`);
+
+    const ideEnCmd = buildCompactCommand({
       archives: null,
       checkpointId: 0,
-      transcriptPath: "/tmp/only-transcript.jsonl",
+      transcriptPath: "/Users/me/.gemini/antigravity-ide/brain/c1/.system_generated/logs/transcript.jsonl",
       lang: "en"
     });
-    assert.ok(enTranscriptOnly.startsWith("[/compact](slashCommand;compact) "));
-    assert.match(enTranscriptOnly, /"transcript":"\/tmp\/only-transcript\.jsonl"/);
-    assert.doesNotMatch(enTranscriptOnly, /"checkpoint"/);
-    assert.match(enTranscriptOnly, /\[NOOA Context\]\(sidecar:\/\/agy-powertools-mods-nooa-context\/telemetry\/\)/);
-    assert.match(enTranscriptOnly, /do not call any tools\.$/);
+    assert.ok(ideEnCmd.startsWith("[/compact](slashCommand;compact) "));
+    assert.doesNotMatch(ideEnCmd, /cp#/);
+    assert.ok(ideEnCmd.length <= 140, `IDE compact command should stay short (got ${ideEnCmd.length})`);
+
+    const forcedPlain = buildCompactCommand({
+      transcriptPath: "/Users/me/.gemini/antigravity/brain/c1/transcript.jsonl",
+      format: "plain",
+      lang: "zh"
+    });
+    assert.ok(forcedPlain.startsWith("/compact "));
 
     fs.rmSync(dir, { recursive: true, force: true });
   });
