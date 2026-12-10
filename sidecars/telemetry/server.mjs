@@ -3,6 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fetchLocalLs } from "../../lib/local-ls.mjs";
 import {
   evaluateAutoCompactCandidate,
   inspectTranscriptForAutoCompact
@@ -181,7 +182,7 @@ async function fetchLsInteractiveConversations() {
 
   lsConversationsCache.inFlight = (async () => {
     try {
-      const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
+      const res = await fetchLocalLs(addr, "ListConversations", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -572,7 +573,7 @@ async function handleRelay(body = {}, hostConversationId = null) {
     }
   }
   try {
-    const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/CreateConversation`, {
+    const res = await fetchLocalLs(lsAddress, "CreateConversation", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

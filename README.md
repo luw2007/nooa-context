@@ -138,21 +138,24 @@ Once installed, Antigravity automatically loads the MCP tools (`agy-powertools-m
   - **Sidecar**: Right Auxiliary Pane (`AUX_PANE`) telemetry panel (`sidecars/telemetry/server.mjs`), rendered with safe DOM APIs (no `innerHTML` / `eval`).
   - **Skill & Rules**: `/nooa-context` (`skills/nooa-context/SKILL.md`) and `rules/AGENTS.md`.
 - **Local Paths Read (Read-Only)**:
-  - Antigravity session transcripts (`~/.gemini/<product>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`).
-  - Local Antigravity rules and skill frontmatter (`~/.gemini/` and active workspace) for static prefix token attribution.
+  - Antigravity session transcripts (`~/.gemini/<product>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`). Explicit `nooa_status.transcript_path` and hook transcript paths are not sandboxed to these directories: they can read any caller-specified file accessible to the Node process, and prefer a sibling `transcript_full.jsonl` if present. Only trusted local callers should supply paths.
+  - Global and workspace rules (`~/AGENTS.md`, `~/.gemini/GEMINI.md`, workspace `AGENTS.md` / `GEMINI.md`, installed plugins' `rules/`) and skill files (`~/.agents/skills`, `~/.gemini/skills`, `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills`, workspace `.agents/skills`, installed plugins' `skills/`). Skill files are read to extract frontmatter for static prefix attribution. `AGY_HOME` / `AGY_AGENTS_HOME` can override the global roots.
   - Never modifies `app.asar`, Antigravity installation binaries, `agy-powertools/` files, or OS keyrings / OAuth tokens.
 - **Local Paths Written**:
-  - Strictly isolated to this plugin's own data directory (`$PLUGIN_DATA`, `~/.gemini/<product>/plugin_data/<plugin-id>/`, or `~/.nooa-context/`): `nooa-context.db`, `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
+  - State is stored beside the database (`$PLUGIN_DATA`, `~/.gemini/<product>/plugin_data/<plugin-id>/`, or `~/.nooa-context/`): `nooa-context.db` (including SQLite WAL/SHM files), `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`. `NOOA_CTX_DB_PATH` may select a directory outside these defaults.
+  - **External writes**: `nooa_checkpoint.artifact_dir` writes `<artifact_dir>/scratch/nooa-context-checkpoint.md`; `/nc export` writes `<artifactDirectoryPath>/scratch/nooa-context-export.md` when the host supplies an artifact directory, otherwise it writes `recovery/<conversation-id>.md` beside the database. These files contain conversation-derived content, may overwrite an existing file of the same name, and are not automatically removed on uninstall. Artifact directories are caller-supplied and not sandboxed.
+  - Slash commands may copy export/recovery text or a compact command to the OS clipboard using `pbcopy`, `clip`, `wl-copy`, `xclip`, or `xsel`.
 - **Network Requests**:
   - **Zero external / internet outbound requests** and no remote code fetching.
-  - Loopback-only calls go exclusively to the local Antigravity language server (`ANTIGRAVITY_LS_ADDRESS`) for conversation listing, relay creation, and optional archive-on-relay.
+  - All language-server calls enforce a loopback `host:port` (`127.x.x.x`, `[::1]`, or `localhost`, pinned to `127.0.0.1`) and reject redirects. Other addresses fail before any request or CSRF header is sent. Calls to `ANTIGRAVITY_LS_ADDRESS` list/read conversations, create relay conversations, or optionally archive the source; host-provided CSRF tokens remain in memory. Relay creation hands context to the host, whose own model/network behavior is outside this plugin's zero-outbound claim.
   - The standalone Sidecar binds only to `127.0.0.1` and enforces local `Host` / `Origin` checks.
 
 ## Uninstall
 
 1. Remove `~/.gemini/config/plugins/agy-powertools-mods-nooa-context` (or legacy `~/.gemini/config/plugins/nooa-context`).
 2. To also remove stored data, optionally delete the directory containing `nooa-context.db` (see [configuration](#strategy-presets--configuration)). It also holds `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`.
-3. Restart Antigravity.
+3. Optionally remove only the plugin-generated `scratch/nooa-context-checkpoint.md` and `scratch/nooa-context-export.md` files from artifact directories you used; deleting the plugin/data directory does not remove them. Review or back them up first, and do not delete unrelated artifacts. Clear the clipboard if it contains sensitive exported text.
+4. Restart Antigravity.
 
 [Contributing](./CONTRIBUTING.md) / [Security](./SECURITY.md) / [Changelog](./CHANGELOG.md)
 

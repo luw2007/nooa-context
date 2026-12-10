@@ -4,6 +4,15 @@ This changelog follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Companion Registry Review
+
+- Adopted `agy-powertools-mods-nooa-context` as the plugin ID and replaced unsafe UI HTML sinks with safe DOM APIs.
+- All language-server calls now validate literal loopback addresses, pin `localhost` to `127.0.0.1`, reject redirects, and use bounded request timeouts.
+- Added regression tests for rejected hosts, redirect/CSRF leakage prevention, and guarded backend call sites.
+- Corrected bilingual runtime and uninstall documentation: caller-specified transcript paths are not sandboxed, global rules and skills are read, custom DB paths and checkpoint/export artifact writes may live outside plugin data, and clipboard writes are disclosed.
+
 ### Added
 
 - Warm-Window Compact Hint with `auto` (aggressive, balanced, or conservative profiles derived from cache TTL) and `manual` modes, plus closed-loop feedback in the Global view.

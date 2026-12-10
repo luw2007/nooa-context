@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fetchLocalLs } from "./lib/local-ls.mjs";
 import { buildSessionTelemetry } from "./lib/breakdown.mjs";
 import { loadNooaConfig } from "./lib/config.mjs";
 import { HANDOFF_GUIDANCE, quoteHistory } from "./lib/context-prompts.mjs";
@@ -427,7 +428,7 @@ async function tryRelayConversation(markdown, sourceConversationId = null, fallb
   }
 
   try {
-    const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/CreateConversation`, {
+    const res = await fetchLocalLs(lsAddress, "CreateConversation", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

@@ -138,21 +138,24 @@ npm test
   - **侧边栏（Sidecar）**：右侧辅助栏（`AUX_PANE`）遥测面板（`sidecars/telemetry/server.mjs`），前端采用安全 DOM API 渲染（无 `innerHTML` / `eval`）。
   - **技能与规则**：`/nooa-context`（`skills/nooa-context/SKILL.md`）与 `rules/AGENTS.md`。
 - **只读访问的本地目录**：
-  - Antigravity 会话日志（`~/.gemini/<产品>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`）。
-  - 本地规则与技能前置元数据（`~/.gemini/` 与当前工作区），仅用于静态前缀令牌归因估算。
+  - Antigravity 会话日志（`~/.gemini/<产品>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`）。显式 `nooa_status.transcript_path` 与 Hook 日志路径**未沙箱限制**到这些目录，可读取 Node 进程有权限访问的任意调用者指定文件，并优先读取同目录的 `transcript_full.jsonl`（若存在）。仅应允许可信的本地调用者提供路径。
+  - 全局与工作区规则（`~/AGENTS.md`、`~/.gemini/GEMINI.md`、工作区 `AGENTS.md` / `GEMINI.md`、已安装插件的 `rules/`），以及技能文件（`~/.agents/skills`、`~/.gemini/skills`、`~/.gemini/config/skills`、`~/.gemini/antigravity-cli/skills`、工作区 `.agents/skills`、已安装插件的 `skills/`）。读取技能文件以提取前置元数据，用于静态前缀令牌归因；`AGY_HOME` / `AGY_AGENTS_HOME` 可覆盖全局根目录。
   - **绝不修改** `app.asar`、Antigravity 客户端安装文件、`agy-powertools/` 目录文件，也**绝不读取或导出**系统钥匙串与 OAuth 凭据。
 - **写入的本地目录**：
-  - 仅限本插件独立数据目录（`$PLUGIN_DATA`、`~/.gemini/<产品>/plugin_data/<插件ID>/` 或 `~/.nooa-context/`），保存 `nooa-context.db`、`settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 与 `relay-bridge/`。
+  - 状态存放在数据库所在目录（`$PLUGIN_DATA`、`~/.gemini/<产品>/plugin_data/<插件ID>/` 或 `~/.nooa-context/`），包括 `nooa-context.db`（及 SQLite WAL/SHM 文件）、`settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 与 `relay-bridge/`。`NOOA_CTX_DB_PATH` 可指定默认目录之外的位置。
+  - **外部写入**：`nooa_checkpoint.artifact_dir` 写入 `<artifact_dir>/scratch/nooa-context-checkpoint.md`；宿主提供 artifact 目录时，`/nc export` 写入 `<artifactDirectoryPath>/scratch/nooa-context-export.md`，否则写入数据库旁的 `recovery/<conversation-id>.md`。文件包含对话衍生内容，可能覆盖同名文件，卸载时不会自动删除。artifact 目录由调用者提供，未做沙箱限制。
+  - 斜杠命令可能通过 `pbcopy`、`clip`、`wl-copy`、`xclip` 或 `xsel` 将导出/恢复文本或压缩命令复制到系统剪贴板。
 - **网络访问**：
   - **零外网请求**，不连接任何外部域名，不静默下载或执行远程代码。
-  - 仅通过本机回环地址连接本地 Antigravity 语言服务（`ANTIGRAVITY_LS_ADDRESS`），用于会话列表读取、接力新开会话及可选的接力后归档。
+  - 所有语言服务请求强制使用回环 `host:port`（`127.x.x.x`、`[::1]` 或固定映射到 `127.0.0.1` 的 `localhost`），且拒绝重定向。其他地址在发送请求或 CSRF 请求头前即被拒绝。对 `ANTIGRAVITY_LS_ADDRESS` 的请求用于会话列表/详情读取、接力新开会话及可选的源会话归档；宿主提供的 CSRF token 仅保留于内存。接力会将上下文交给宿主，其模型调用/网络行为不属于本插件「零外网请求」的承诺范围。
   - 独立运行的 Sidecar 仅监听 `127.0.0.1`，并校验本地 `Host` / `Origin` 请求头。
 
 ## 卸载
 
 1. 移除 `~/.gemini/config/plugins/agy-powertools-mods-nooa-context`（若此前按旧目录安装，一并移除 `~/.gemini/config/plugins/nooa-context`）。
 2. 如需同时清除数据，可按[配置项](#策略预设与配置项)中的路径解析顺序找到并删除 `nooa-context.db` 所在目录。该目录还包含 `settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 和 `relay-bridge/`。
-3. 重启 Antigravity。
+3. 如需清除外部写入，请检查并备份曾使用的 artifact 目录，仅删除本插件生成的 `scratch/nooa-context-checkpoint.md` 与 `scratch/nooa-context-export.md`；删除插件/数据目录不会删除这些文件，不要删除其他 artifact。若剪贴板中有敏感导出文本，也请清空。
+4. 重启 Antigravity。
 
 [参与贡献](./CONTRIBUTING.md) / [安全政策](./SECURITY.md) / [更新日志](./CHANGELOG.md)
 

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetchLocalLs } from "../lib/local-ls.mjs";
 import {
   buildRecoveryPackMarkdown,
   buildRequestBreakdown,
@@ -310,7 +311,7 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         }
       }
       try {
-        const res = await fetch(`http://${lsAddress}/product.v1.ConversationService/CreateConversation`, {
+        const res = await fetchLocalLs(lsAddress, "CreateConversation", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
