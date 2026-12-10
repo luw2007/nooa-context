@@ -1,6 +1,6 @@
 {
   "name": "nooa-context",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Cache-safe model-driven context management plugin for Google Antigravity IDE, inspired by NVIDIA NOOA (arXiv:2611.34147)",
   "type": "module",
   "main": "./server.mjs",
@@ -37,7 +37,8 @@
     "THIRD_PARTY_NOTICES.md",
     "README.md",
     "README.zh-CN.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "keywords": [
     "antigravity",

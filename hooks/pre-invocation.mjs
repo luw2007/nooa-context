@@ -18,7 +18,12 @@ import {
   resolveRelayScope
 } from "../lib/relay.mjs";
 import { getDefaultDbPath, NooaContextStore } from "../lib/store.mjs";
-import { resolveFullTranscriptPath, resolveTranscriptPath } from "../lib/transcript.mjs";
+import {
+  isAllowedTranscriptPath,
+  resolveFullTranscriptPath,
+  resolveSafeArtifactFile,
+  resolveTranscriptPath
+} from "../lib/transcript.mjs";
 import { formatTtlShort } from "../lib/ttl-estimator.mjs";
 
 function buildZeroTokenUserMarkdown(markdown) {
@@ -65,15 +70,16 @@ function copyTextToClipboard(text) {
   return false;
 }
 
-function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, markdown }) {
+function writeExportMarkdown({ artifactDirectoryPath, dbPath, conversationId, markdown, appDataDir, geminiDir }) {
   if (typeof artifactDirectoryPath === "string" && artifactDirectoryPath.trim()) {
-    try {
-      const scratchDir = path.join(artifactDirectoryPath.trim(), "scratch");
-      fs.mkdirSync(scratchDir, { recursive: true });
-      const outPath = path.join(scratchDir, "nooa-context-export.md");
-      fs.writeFileSync(outPath, markdown + "\n", "utf8");
-      return outPath;
-    } catch {}
+    const safeTarget = resolveSafeArtifactFile(artifactDirectoryPath, "nooa-context-export.md", { appDataDir, geminiDir });
+    if (safeTarget) {
+      try {
+        fs.mkdirSync(safeTarget.scratchDir, { recursive: true });
+        fs.writeFileSync(safeTarget.filePath, markdown + "\n", "utf8");
+        return safeTarget.filePath;
+      } catch {}
+    }
   }
   const effectiveDb = dbPath || getDefaultDbPath();
   if (!effectiveDb || effectiveDb === ":memory:") return null;
@@ -99,17 +105,18 @@ function detectSlashLang({ optionsLang, cfgLang, rawInput, lastUserInputStep }) 
   return "en";
 }
 
-function inspectTrailingTranscript(transcriptPath) {
-  if (typeof transcriptPath !== "string" || !transcriptPath.trim()) {
+function inspectTrailingTranscript(transcriptPath, { appDataDir, geminiDir } = {}) {
+  if (!isAllowedTranscriptPath(transcriptPath, { appDataDir, geminiDir })) {
     return { trailingStep: null, lastUserInputStep: null };
   }
+  const safePath = transcriptPath.trim();
   try {
-    const stat = fs.statSync(transcriptPath);
+    const stat = fs.statSync(safePath);
     if (!stat.isFile() || stat.size === 0) {
       return { trailingStep: null, lastUserInputStep: null };
     }
     const readSize = Math.min(stat.size, 65536);
-    const fd = fs.openSync(transcriptPath, "r");
+    const fd = fs.openSync(safePath, "r");
     try {
       const buf = Buffer.alloc(readSize);
       fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
@@ -143,7 +150,8 @@ function inspectTrailingTranscript(transcriptPath) {
 }
 
 export async function handleSlashCommand(payload = {}, options = {}) {
-  const { trailingStep, lastUserInputStep } = inspectTrailingTranscript(payload.transcriptPath);
+  const pathScope = { appDataDir: payload.appDataDir || options.appDataDir, geminiDir: options.geminiDir };
+  const { trailingStep, lastUserInputStep } = inspectTrailingTranscript(payload.transcriptPath, pathScope);
   const rawInput =
     (typeof payload.lastUserInput === "string" && payload.lastUserInput.trim())
       ? payload.lastUserInput
@@ -208,7 +216,8 @@ export async function handleSlashCommand(payload = {}, options = {}) {
   }
   const resolvedPath = resolveTranscriptPath({
     transcriptPath: payload.transcriptPath,
-    conversationId
+    conversationId,
+    ...pathScope
   });
   const cfg = loadNooaConfig({ dbPath, configPath: options.configPath, conversationId });
   const store = options.store || new NooaContextStore(dbPath);
@@ -276,7 +285,8 @@ export async function handleSlashCommand(payload = {}, options = {}) {
         artifactDirectoryPath: payload.artifactDirectoryPath,
         dbPath,
         conversationId,
-        markdown: packMarkdown
+        markdown: packMarkdown,
+        ...pathScope
       });
       const copied = copyFn(packMarkdown);
       const lines = isZh
@@ -385,7 +395,8 @@ export async function handleSlashCommand(payload = {}, options = {}) {
       artifactDirectoryPath: payload.artifactDirectoryPath,
       dbPath,
       conversationId,
-      markdown: packMarkdown
+      markdown: packMarkdown,
+      ...pathScope
     });
     const copied = copyFn(packMarkdown);
     const reason = isZh
@@ -520,7 +531,9 @@ export function evaluatePreInvocation(payload = {}, options = {}) {
 
   const resolvedPath = resolveTranscriptPath({
     transcriptPath: payload.transcriptPath,
-    conversationId
+    conversationId,
+    appDataDir: payload.appDataDir || options.appDataDir,
+    geminiDir: options.geminiDir
   });
   if (!resolvedPath) {
     return {};

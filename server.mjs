@@ -8,7 +8,13 @@ import { loadNooaConfig } from "./lib/config.mjs";
 import { HANDOFF_GUIDANCE, quoteHistory } from "./lib/context-prompts.mjs";
 import { archiveConversation, extractConversationIdFromPath, formatRelayTitle, resolveRelayScope } from "./lib/relay.mjs";
 import { NooaContextStore } from "./lib/store.mjs";
-import { analyzeTranscript, resolveFullTranscriptPath, resolveTranscriptPath } from "./lib/transcript.mjs";
+import {
+  analyzeTranscript,
+  isAllowedTranscriptPath,
+  resolveFullTranscriptPath,
+  resolveSafeArtifactFile,
+  resolveTranscriptPath
+} from "./lib/transcript.mjs";
 import { formatTtlShort } from "./lib/ttl-estimator.mjs";
 
 const PKG_VERSION = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
@@ -191,6 +197,11 @@ function resolveCurrentVariableTokens(cid, explicitPath) {
 
 function handleStatus(args) {
   const cid = resolveCid(args);
+  if (typeof args.transcript_path === "string" && args.transcript_path.trim()) {
+    if (!isAllowedTranscriptPath(args.transcript_path)) {
+      throw new Error("transcript_path must point to transcript.jsonl or transcript_full.jsonl inside an Antigravity brain directory");
+    }
+  }
   const resolvedPath = resolveTranscriptPath({
     transcriptPath: args.transcript_path,
     conversationId: cid
@@ -488,9 +499,12 @@ async function handleCheckpoint(args) {
 
   let filePath = null;
   if (typeof args.artifact_dir === "string" && args.artifact_dir.trim()) {
-    const scratchDir = path.join(args.artifact_dir.trim(), "scratch");
-    fs.mkdirSync(scratchDir, { recursive: true });
-    filePath = path.join(scratchDir, "nooa-context-checkpoint.md");
+    const safeTarget = resolveSafeArtifactFile(args.artifact_dir, "nooa-context-checkpoint.md");
+    if (!safeTarget) {
+      throw new Error("artifact_dir must be inside an Antigravity brain directory");
+    }
+    fs.mkdirSync(safeTarget.scratchDir, { recursive: true });
+    filePath = safeTarget.filePath;
     fs.writeFileSync(filePath, markdown + "\n", "utf8");
   }
 

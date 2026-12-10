@@ -95,22 +95,34 @@ flowchart LR
 
 环境要求：**Node.js `>= 22.13.0`**（使用内置免实验参数的 `node:sqlite`）。
 
-### 方式一：直接克隆至插件目录（macOS / Linux / Windows 通用，推荐，兼容 Agy Powertools 伴生识别）
+### 方式一：通过 GitHub Release 固定归档包安装（推荐，含 SHA-256 校验）
+
+从 [Releases](https://github.com/luw2007/nooa-context/releases) 下载 `nooa-context-<version>.tgz` 与 `SHA256SUMS`，校验摘要后解压到平级插件目录（切勿解压到 `agy-powertools/` 内）：
+
+```bash
+shasum -a 256 -c SHA256SUMS
+mkdir -p ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
+tar -xzf nooa-context-<version>.tgz --strip-components=1 -C ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
+```
+
+### 方式二：直接克隆至插件目录（macOS / Linux / Windows 通用，兼容 Agy Powertools 伴生识别）
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### 方式二：本地工作副本软链接（仅限 macOS / Linux 本地开发调试）
+### 方式三：本地工作副本软链接（仅限 macOS / Linux 本地开发调试）
 
-> 说明：Agy Powertools 伴生扫描器出于安全设计会跳过符号链接；若需在 Powertools 伴生目录中识别，请使用方式一（普通目录）。
+> 说明：Agy Powertools 伴生扫描器出于安全设计会跳过符号链接；若需在 Powertools 伴生目录中识别，请使用方式一或方式二（普通目录）。
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git
 ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### 运行自检测试
+### 运行自检测试（仅 `git clone` 安装）
+
+Release 归档包为保持精简不含 `tests/`；如需运行完整自检测试，请使用 `git clone` 目录执行：
 
 ```bash
 cd ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
@@ -138,16 +150,17 @@ npm test
   - **侧边栏（Sidecar）**：右侧辅助栏（`AUX_PANE`）遥测面板（`sidecars/telemetry/server.mjs`），前端采用安全 DOM API 渲染（无 `innerHTML` / `eval`）。
   - **技能与规则**：`/nooa-context`（`skills/nooa-context/SKILL.md`）与 `rules/AGENTS.md`。
 - **只读访问的本地目录**：
-  - Antigravity 会话日志（`~/.gemini/<产品>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`）。显式 `nooa_status.transcript_path` 与 Hook 日志路径**未沙箱限制**到这些目录，可读取 Node 进程有权限访问的任意调用者指定文件，并优先读取同目录的 `transcript_full.jsonl`（若存在）。仅应允许可信的本地调用者提供路径。
+  - Antigravity 会话日志（`~/.gemini/<产品>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`，支持 `AGY_HOME` 与 `ANTIGRAVITY_APP_DATA_DIR`）。显式 `nooa_status.transcript_path`、Hook `transcriptPath` 与 `conversationId` 解析均**严格沙箱限制**在 Antigravity `brain/` 目录内，仅允许读取 `transcript.jsonl` 或 `transcript_full.jsonl`，拒绝路径穿越与符号链接逃逸（同目录存在 `transcript_full.jsonl` 时优先读取）。
   - 全局与工作区规则（`~/AGENTS.md`、`~/.gemini/GEMINI.md`、工作区 `AGENTS.md` / `GEMINI.md`、已安装插件的 `rules/`），以及技能文件（`~/.agents/skills`、`~/.gemini/skills`、`~/.gemini/config/skills`、`~/.gemini/antigravity-cli/skills`、工作区 `.agents/skills`、已安装插件的 `skills/`）。读取技能文件以提取前置元数据，用于静态前缀令牌归因；`AGY_HOME` / `AGY_AGENTS_HOME` 可覆盖全局根目录。
+  - 工作区 Git 状态：生成零推理交接包时，若会话记录涉及单一本地 Git 仓库，插件会执行只读命令 `git --no-optional-locks -c core.fsmonitor=false -C <repoRoot> status --short --branch`。
   - **绝不修改** `app.asar`、Antigravity 客户端安装文件、`agy-powertools/` 目录文件，也**绝不读取或导出**系统钥匙串与 OAuth 凭据。
 - **写入的本地目录**：
   - 状态存放在数据库所在目录（`$PLUGIN_DATA`、`~/.gemini/<产品>/plugin_data/<插件ID>/` 或 `~/.nooa-context/`），包括 `nooa-context.db`（及 SQLite WAL/SHM 文件）、`settings.json`、`ttl-history-cache.json`、`slash-dedup.json`、`recovery/` 与 `relay-bridge/`。`NOOA_CTX_DB_PATH` 可指定默认目录之外的位置。
-  - **外部写入**：`nooa_checkpoint.artifact_dir` 写入 `<artifact_dir>/scratch/nooa-context-checkpoint.md`；宿主提供 artifact 目录时，`/nc export` 写入 `<artifactDirectoryPath>/scratch/nooa-context-export.md`，否则写入数据库旁的 `recovery/<conversation-id>.md`。文件包含对话衍生内容，可能覆盖同名文件，卸载时不会自动删除。artifact 目录由调用者提供，未做沙箱限制。
+  - **外部写入（严格限制在 `brain/` 内）**：`nooa_checkpoint.artifact_dir` 写入 `<artifact_dir>/scratch/nooa-context-checkpoint.md`；宿主提供合法 `brain/` artifact 目录时，`/nc export` 与 `/nc new` 失败回退写入 `<artifactDirectoryPath>/scratch/nooa-context-export.md`，否则回退写入数据库旁的 `recovery/<conversation-id>.md`。超出 Antigravity `brain/` 目录或通过符号链接逃逸的路径会被拒绝（`nooa_checkpoint` 报错拒绝；Hook 导出/回退改写至插件数据目录 `recovery/`）。这些文件包含对话衍生内容，可能覆盖同名文件，卸载插件/数据目录时不会自动删除。
   - 斜杠命令可能通过 `pbcopy`、`clip`、`wl-copy`、`xclip` 或 `xsel` 将导出/恢复文本或压缩命令复制到系统剪贴板。
 - **网络访问**：
   - **零外网请求**，不连接任何外部域名，不静默下载或执行远程代码。
-  - 所有语言服务请求强制使用回环 `host:port`（`127.x.x.x`、`[::1]` 或固定映射到 `127.0.0.1` 的 `localhost`），且拒绝重定向。其他地址在发送请求或 CSRF 请求头前即被拒绝。对 `ANTIGRAVITY_LS_ADDRESS` 的请求用于会话列表/详情读取、接力新开会话及可选的源会话归档；宿主提供的 CSRF token 仅保留于内存。接力会将上下文交给宿主，其模型调用/网络行为不属于本插件「零外网请求」的承诺范围。
+  - 所有语言服务请求均通过 `node:http`（`agent: false`）直连回环字面地址（`127.x.x.x`、`[::1]` 或固定映射到 `127.0.0.1` 的 `localhost`），绕过 `HTTP_PROXY` / `NODE_USE_ENV_PROXY` 环境变量代理，仅放行 4 个 `ConversationService` RPC 方法，带有限超时且拒绝重定向。非法地址在发起请求或发送 CSRF 请求头前即被拒绝。对 `ANTIGRAVITY_LS_ADDRESS` 的请求用于会话列表/详情读取、接力新开会话及可选的源会话归档；宿主提供的 CSRF token 仅保留于内存。接力会将上下文交给宿主，其模型调用/网络行为不属于本插件「零外网请求」的承诺范围。
   - 独立运行的 Sidecar 仅监听 `127.0.0.1`，并校验本地 `Host` / `Origin` 请求头。
 
 ## 卸载

@@ -95,22 +95,34 @@ Booleans accept `true/false/1/0/yes/no/on/off`.
 
 Requires **Node.js `>= 22.13.0`** (uses built-in unflagged `node:sqlite`).
 
-### Option A: Clone directly into Antigravity Plugins (macOS / Linux / Windows — recommended, Agy Powertools Companion compatible)
+### Option A: Install from GitHub Release tarball (recommended, verified SHA-256)
+
+Download `nooa-context-<version>.tgz` and `SHA256SUMS` from [Releases](https://github.com/luw2007/nooa-context/releases), verify the checksum, and extract into the sibling plugin directory (never into `agy-powertools/`):
+
+```bash
+shasum -a 256 -c SHA256SUMS
+mkdir -p ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
+tar -xzf nooa-context-<version>.tgz --strip-components=1 -C ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
+```
+
+### Option B: Clone directly into Antigravity Plugins (macOS / Linux / Windows — Agy Powertools Companion compatible)
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### Option B: Symlink from a local working copy (macOS / Linux local development only)
+### Option C: Symlink from a local working copy (macOS / Linux local development only)
 
-> Note: Agy Powertools' companion scanner skips symlinks by design; use Option A (a regular directory) for Powertools companion discovery.
+> Note: Agy Powertools' companion scanner skips symlinks by design; use Option A or Option B (a regular directory) for Powertools companion discovery.
 
 ```bash
 git clone https://github.com/luw2007/nooa-context.git
 ln -sfn "$(pwd)/nooa-context" ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
 ```
 
-### Verify
+### Verify (git clone installs)
+
+Release tarballs omit `tests/` to stay lightweight; run the full test suite from a `git clone` install:
 
 ```bash
 cd ~/.gemini/config/plugins/agy-powertools-mods-nooa-context
@@ -138,16 +150,17 @@ Once installed, Antigravity automatically loads the MCP tools (`agy-powertools-m
   - **Sidecar**: Right Auxiliary Pane (`AUX_PANE`) telemetry panel (`sidecars/telemetry/server.mjs`), rendered with safe DOM APIs (no `innerHTML` / `eval`).
   - **Skill & Rules**: `/nooa-context` (`skills/nooa-context/SKILL.md`) and `rules/AGENTS.md`.
 - **Local Paths Read (Read-Only)**:
-  - Antigravity session transcripts (`~/.gemini/<product>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`). Explicit `nooa_status.transcript_path` and hook transcript paths are not sandboxed to these directories: they can read any caller-specified file accessible to the Node process, and prefer a sibling `transcript_full.jsonl` if present. Only trusted local callers should supply paths.
+  - Antigravity session transcripts (`~/.gemini/<product>/brain/<conversation-id>/.system_generated/logs/transcript*.jsonl`, respecting `AGY_HOME` and `ANTIGRAVITY_APP_DATA_DIR`). Explicit `nooa_status.transcript_path`, hook `transcriptPath`, and `conversationId` resolution are strictly sandboxed to Antigravity `brain/` directories, accepting only `transcript.jsonl` or `transcript_full.jsonl` and rejecting path traversal or symlink escapes (preferring a sibling `transcript_full.jsonl` inside the same directory if present).
   - Global and workspace rules (`~/AGENTS.md`, `~/.gemini/GEMINI.md`, workspace `AGENTS.md` / `GEMINI.md`, installed plugins' `rules/`) and skill files (`~/.agents/skills`, `~/.gemini/skills`, `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills`, workspace `.agents/skills`, installed plugins' `skills/`). Skill files are read to extract frontmatter for static prefix attribution. `AGY_HOME` / `AGY_AGENTS_HOME` can override the global roots.
+  - Workspace Git status: when building zero-inference recovery packs, if transcript file paths resolve to a single local Git repository, the plugin runs read-only `git --no-optional-locks -c core.fsmonitor=false -C <repoRoot> status --short --branch`.
   - Never modifies `app.asar`, Antigravity installation binaries, `agy-powertools/` files, or OS keyrings / OAuth tokens.
 - **Local Paths Written**:
   - State is stored beside the database (`$PLUGIN_DATA`, `~/.gemini/<product>/plugin_data/<plugin-id>/`, or `~/.nooa-context/`): `nooa-context.db` (including SQLite WAL/SHM files), `settings.json`, `ttl-history-cache.json`, `slash-dedup.json`, `recovery/`, and `relay-bridge/`. `NOOA_CTX_DB_PATH` may select a directory outside these defaults.
-  - **External writes**: `nooa_checkpoint.artifact_dir` writes `<artifact_dir>/scratch/nooa-context-checkpoint.md`; `/nc export` writes `<artifactDirectoryPath>/scratch/nooa-context-export.md` when the host supplies an artifact directory, otherwise it writes `recovery/<conversation-id>.md` beside the database. These files contain conversation-derived content, may overwrite an existing file of the same name, and are not automatically removed on uninstall. Artifact directories are caller-supplied and not sandboxed.
+  - **External writes (sandboxed to `brain/`)**: `nooa_checkpoint.artifact_dir` writes `<artifact_dir>/scratch/nooa-context-checkpoint.md`; `/nc export` and `/nc new` fallback write `<artifactDirectoryPath>/scratch/nooa-context-export.md` when the host supplies a valid `brain/` artifact directory, otherwise they fall back to `recovery/<conversation-id>.md` beside the database. Paths or symlinks outside Antigravity `brain/` directories are rejected (`nooa_checkpoint` returns an error; hook export/fallback falls back to `recovery/`). These files contain conversation-derived content, may overwrite matching names, and are not automatically removed on uninstall.
   - Slash commands may copy export/recovery text or a compact command to the OS clipboard using `pbcopy`, `clip`, `wl-copy`, `xclip`, or `xsel`.
 - **Network Requests**:
   - **Zero external / internet outbound requests** and no remote code fetching.
-  - All language-server calls enforce a loopback `host:port` (`127.x.x.x`, `[::1]`, or `localhost`, pinned to `127.0.0.1`) and reject redirects. Other addresses fail before any request or CSRF header is sent. Calls to `ANTIGRAVITY_LS_ADDRESS` list/read conversations, create relay conversations, or optionally archive the source; host-provided CSRF tokens remain in memory. Relay creation hands context to the host, whose own model/network behavior is outside this plugin's zero-outbound claim.
+  - All language-server calls connect directly via `node:http` sockets (`agent: false`) to literal loopback authorities (`127.x.x.x`, `[::1]`, or `localhost` pinned to `127.0.0.1`), bypassing `HTTP_PROXY` / `NODE_USE_ENV_PROXY`, allowlisting only the four `ConversationService` RPCs, enforcing bounded timeouts, and rejecting redirects. Invalid destinations fail before any request or CSRF header is sent. Calls to `ANTIGRAVITY_LS_ADDRESS` list/read conversations, create relay conversations, or optionally archive the source; host-provided CSRF tokens remain in memory. Relay creation hands context to the host, whose own model/network behavior is outside this plugin's zero-outbound claim.
   - The standalone Sidecar binds only to `127.0.0.1` and enforces local `Host` / `Origin` checks.
 
 ## Uninstall

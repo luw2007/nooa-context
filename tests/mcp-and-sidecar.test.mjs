@@ -10,7 +10,10 @@ import { extractConversationIdFromPath, formatRelayTitle, normalizeProjectId, re
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-e2e-test-"));
 const tmpDb = path.join(tmpDir, "e2e.db");
-const tmpTranscript = path.join(tmpDir, "transcript.jsonl");
+const tmpConvDir = path.join(tmpDir, "antigravity", "brain", "e2e-conv");
+const tmpLogsDir = path.join(tmpConvDir, ".system_generated", "logs");
+fs.mkdirSync(tmpLogsDir, { recursive: true });
+const tmpTranscript = path.join(tmpLogsDir, "transcript.jsonl");
 
 fs.writeFileSync(
   tmpTranscript,
@@ -77,16 +80,22 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     const readmeZh = fs.readFileSync(path.join(PLUGIN_DIR, "README.zh-CN.md"), "utf8");
     assert.match(readmeZh, /\[English\]\(\.\/README\.md\)/);
 
-    // Sidecar UI scripts must use safe DOM APIs (no innerHTML / outerHTML / insertAdjacentHTML / eval)
+    // Sidecar UI scripts and HTML must use safe DOM APIs (no HTML injection / dynamic code execution sinks)
     const uiDir = path.join(PLUGIN_DIR, "sidecars", "telemetry", "ui");
     for (const file of fs.readdirSync(uiDir).filter((f) => f.endsWith(".js"))) {
       const src = fs.readFileSync(path.join(uiDir, file), "utf8");
       assert.equal(
-        /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval)\b/.test(src),
+        /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|srcdoc)\b|\bdocument\.write\s*\(|\bnew\s+Function\b|\bFunction\s*\(|javascript:/i.test(src),
         false,
         `sidecars/telemetry/ui/${file} must not use unsafe HTML/eval sinks`
       );
     }
+    const indexHtml = fs.readFileSync(path.join(PLUGIN_DIR, "sidecars", "telemetry", "index.html"), "utf8");
+    for (const m of indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      assert.match(m[1], /\bsrc=/i, "index.html script tags must load external src");
+      assert.equal(m[2].trim(), "", "index.html must not contain inline scripts");
+    }
+    assert.equal(/\son[a-z]+\s*=/i.test(indexHtml), false, "index.html must not contain inline event handlers");
   });
 
   it("handles MCP stdio lifecycle, all 4 tools, and ConversationService relay", async () => {
@@ -114,6 +123,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
     const child = spawn("node", [path.join(PLUGIN_DIR, "server.mjs")], {
       env: {
         ...process.env,
+        AGY_HOME: tmpDir,
         NOOA_CTX_DB_PATH: tmpDb,
         ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${lsPort}`,
         ANTIGRAVITY_CSRF_TOKEN: "csrf-test-token",
@@ -216,7 +226,7 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
           goal: "Local checkpoint test",
           verified_invariants: ["Tests pass"],
           changed_files: ["server.mjs"],
-          artifact_dir: tmpDir,
+          artifact_dir: tmpConvDir,
           relay: false,
           next_action: "Verify relay"
         }
@@ -226,7 +236,46 @@ describe("manifests, MCP server, and telemetry sidecar", () => {
       assert.match(cpLocal.result.content[0].text, /Persisted Phase Archives \(LSM High-Recall Ledger\)/);
       assert.match(cpLocal.result.content[0].text, /Verified MCP server round-trip/);
       assert.match(cpLocal.result.content[0].text, /- "server\.mjs"/);
-      assert.ok(fs.existsSync(path.join(tmpDir, "scratch", "nooa-context-checkpoint.md")));
+      assert.ok(fs.existsSync(path.join(tmpConvDir, "scratch", "nooa-context-checkpoint.md")));
+
+      // Sandbox: artifact_dir outside Antigravity brain roots must be rejected
+      const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-outside-mcp-"));
+      try {
+        const cpOutside = await rpc("tools/call", {
+          name: "nooa_checkpoint",
+          arguments: {
+            conversation_id: "e2e-conv",
+            goal: "Outside write attempt",
+            verified_invariants: ["Blocked"],
+            artifact_dir: outsideDir,
+            relay: false,
+            next_action: "None"
+          }
+        });
+        assert.equal(cpOutside.result.isError, true);
+        assert.match(cpOutside.result.content[0].text, /brain directory/i);
+        assert.equal(fs.existsSync(path.join(outsideDir, "scratch", "nooa-context-checkpoint.md")), false);
+
+        // Sandbox: transcript_path outside brain roots or non-transcript filename must be rejected
+        const outsideFile = path.join(outsideDir, "transcript.jsonl");
+        fs.writeFileSync(outsideFile, "{}\n", "utf8");
+        const statusOutside = await rpc("tools/call", {
+          name: "nooa_status",
+          arguments: { conversation_id: "e2e-conv", transcript_path: outsideFile }
+        });
+        assert.equal(statusOutside.result.isError, true);
+        assert.match(statusOutside.result.content[0].text, /brain directory/i);
+
+        const nonTranscript = path.join(tmpConvDir, "notes.txt");
+        fs.writeFileSync(nonTranscript, "secret", "utf8");
+        const statusBadName = await rpc("tools/call", {
+          name: "nooa_status",
+          arguments: { conversation_id: "e2e-conv", transcript_path: nonTranscript }
+        });
+        assert.equal(statusBadName.result.isError, true);
+      } finally {
+        fs.rmSync(outsideDir, { recursive: true, force: true });
+      }
 
       // Retrieve saved checkpoint by exact checkpoint_id, enforce conversation scope & input validation
       const cpIdMatch = cpLocal.result.content[0].text.match(/Checkpoint Saved \(#(\d+)\)/);

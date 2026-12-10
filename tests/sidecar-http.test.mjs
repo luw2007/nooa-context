@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { after, describe, it } from "node:test";
+import { isSafeConversationId, resolveSafeArtifactFile, resolveTranscriptPath } from "../lib/transcript.mjs";
 
 const PLUGIN_DIR = path.resolve(import.meta.dirname, "..");
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-sidecar-http-test-"));
@@ -134,6 +135,7 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
         "/ui/chart.js",
         "/ui/modal-and-list.js",
         "/ui/request-panel.js",
+        "/ui/global-view.js",
         "/ui/global-and-app.js"
       ];
       const uiChunks = [html];
@@ -200,6 +202,11 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
       ).json();
       assert.equal(emptyExplicit.conversationId, "brand-new-empty-session");
       assert.equal(emptyExplicit.found, false);
+
+      const traversalExplicit = await (
+        await fetch(`http://127.0.0.1:${port}/api/session?conversationId=${encodeURIComponent("../../etc")}`)
+      ).json();
+      assert.equal(traversalExplicit.found, false);
 
       let activeCid = "";
       for (const c of convs.conversations.slice(0, 6)) {
@@ -707,5 +714,43 @@ describe("telemetry sidecar HTTP routes and LS coalescing", () => {
     );
     assert.equal(missingTsScale.isTimeLinear, true);
     assert.equal(missingTsScale.xFor(1), 196);
+  });
+
+  it("blocks conversationId traversal, symlink escapes, and honors AGY_HOME in resolveTranscriptPath", () => {
+    assert.equal(isSafeConversationId("conv-123"), true);
+    for (const bad of ["", ".", "..", "../etc", "a/b", "a\\b", "a\0b"]) {
+      assert.equal(isSafeConversationId(bad), false, String(bad));
+    }
+
+    const isoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-agy-home-"));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "nooa-symlink-outside-"));
+    const prevAgy = process.env.AGY_HOME;
+    process.env.AGY_HOME = isoRoot;
+    try {
+      const logDir = path.join(isoRoot, "antigravity", "brain", "agy-home-conv", ".system_generated", "logs");
+      fs.mkdirSync(logDir, { recursive: true });
+      const trPath = path.join(logDir, "transcript.jsonl");
+      fs.writeFileSync(trPath, "{}\n", "utf8");
+
+      assert.equal(resolveTranscriptPath({ conversationId: "agy-home-conv" }), fs.realpathSync(trPath));
+      assert.equal(resolveTranscriptPath({ conversationId: "../agy-home-conv" }), null);
+
+      const convDir = path.join(isoRoot, "antigravity", "brain", "agy-home-conv");
+      const safeArt = resolveSafeArtifactFile(convDir, "nooa-context-checkpoint.md");
+      assert.ok(safeArt && safeArt.filePath.endsWith(path.join("scratch", "nooa-context-checkpoint.md")));
+      assert.equal(resolveSafeArtifactFile(outsideDir, "nooa-context-checkpoint.md"), null);
+
+      if (process.platform !== "win32") {
+        const symlinkConv = path.join(isoRoot, "antigravity", "brain", "symlink-escape");
+        fs.mkdirSync(symlinkConv, { recursive: true });
+        fs.symlinkSync(outsideDir, path.join(symlinkConv, "scratch"));
+        assert.equal(resolveSafeArtifactFile(symlinkConv, "nooa-context-checkpoint.md"), null);
+      }
+    } finally {
+      if (prevAgy === undefined) delete process.env.AGY_HOME;
+      else process.env.AGY_HOME = prevAgy;
+      fs.rmSync(isoRoot, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

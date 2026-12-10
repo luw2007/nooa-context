@@ -791,7 +791,9 @@ if (isSidecarEnv) {
           reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
         }
       });
-      req.on("error", () => resolve({}));
+      req.on("error", (err) => {
+        reject(Object.assign(err || new Error("Request aborted"), { statusCode: 400 }));
+      });
     });
 
   const sendBodyError = (res, err) => {
